@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { apiFetch, clearToken, getUserFromToken } from '../api';
+import { apiFetch, clearToken, getUserFromToken, getParticipantJoinUrl } from '../api';
 import sound from '../soundEngine';
 import SoundToggle from '../components/SoundToggle';
 import { 
@@ -22,7 +22,10 @@ import {
   ShieldCheck,
   UserCheck,
   UserX,
-  AlertTriangle
+  AlertTriangle,
+  Mail,
+  Send,
+  Check
 } from 'lucide-react';
 
 export default function AdminDashboard() {
@@ -37,13 +40,108 @@ export default function AdminDashboard() {
   const [selectedReport, setSelectedReport] = useState(null);
   const [updatingUserId, setUpdatingUserId] = useState(null);
 
+  // Email Service state
+  const [emailStatus, setEmailStatus] = useState({ configured: false, sender: '' });
+  const [emailRecipients, setEmailRecipients] = useState('');
+  const [emailSubject, setEmailSubject] = useState('');
+  const [emailMessage, setEmailMessage] = useState('');
+  const [emailQuizPin, setEmailQuizPin] = useState('');
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailFeedback, setEmailFeedback] = useState(null);
+  const [verifyingSmtp, setVerifyingSmtp] = useState(false);
+
+  // Report email state
+  const [reportEmailTo, setReportEmailTo] = useState('');
+  const [sendingReportEmail, setSendingReportEmail] = useState(false);
+  const [reportEmailMsg, setReportEmailMsg] = useState('');
+
   useEffect(() => {
     fetchQuizzes();
     fetchHistory();
+    fetchEmailStatus();
     if (isSuperAdmin) {
       fetchUsers();
     }
   }, [isSuperAdmin]);
+
+  const fetchEmailStatus = async () => {
+    try {
+      const data = await apiFetch('/api/email/status');
+      setEmailStatus(data);
+    } catch (err) {
+      console.error('Failed to check email service status:', err);
+    }
+  };
+
+  const handleVerifySmtp = async () => {
+    sound.playSelect();
+    setVerifyingSmtp(true);
+    setEmailFeedback(null);
+    try {
+      const res = await apiFetch('/api/email/status?verify=1');
+      setEmailStatus(prev => ({ ...prev, ...res }));
+      setEmailFeedback(
+        res.ok
+          ? { type: 'success', text: `SMTP verified and ready (${res.sender})` }
+          : { type: 'error', text: res.error || 'SMTP verification failed' }
+      );
+    } catch (err) {
+      setEmailFeedback({ type: 'error', text: err.message });
+    } finally {
+      setVerifyingSmtp(false);
+    }
+  };
+
+  const handleSendAdminEmail = async (e) => {
+    e.preventDefault();
+    sound.init();
+    setSendingEmail(true);
+    setEmailFeedback(null);
+    try {
+      const cleanPin = emailQuizPin.trim();
+      const res = await apiFetch('/api/email/send', {
+        method: 'POST',
+        body: JSON.stringify({
+          recipients: emailRecipients,
+          subject: emailSubject,
+          message: emailMessage,
+          quizPin: cleanPin || undefined,
+          joinUrl: cleanPin ? getParticipantJoinUrl(cleanPin) : undefined
+        })
+      });
+      sound.playCorrect();
+      setEmailFeedback({ type: 'success', text: res.message || `Email sent to ${res.sentCount} recipient(s).` });
+      setEmailSubject('');
+      setEmailMessage('');
+      setEmailQuizPin('');
+    } catch (err) {
+      sound.playWrong();
+      setEmailFeedback({ type: 'error', text: err.message || 'Failed to send email' });
+    } finally {
+      setSendingEmail(false);
+    }
+  };
+
+  const handleSendReportEmail = async (e) => {
+    e.preventDefault();
+    if (!selectedReport?.session?.id || !reportEmailTo.trim()) return;
+    setSendingReportEmail(true);
+    setReportEmailMsg('');
+    try {
+      const res = await apiFetch(`/api/email/session-report/${selectedReport.session.id}`, {
+        method: 'POST',
+        body: JSON.stringify({ recipients: reportEmailTo })
+      });
+      sound.playCorrect();
+      setReportEmailMsg(res.message || 'Report emailed successfully!');
+      setReportEmailTo('');
+    } catch (err) {
+      sound.playWrong();
+      setReportEmailMsg('Error: ' + (err.message || 'Failed to email report'));
+    } finally {
+      setSendingReportEmail(false);
+    }
+  };
 
   const fetchQuizzes = async () => {
     try {
@@ -226,6 +324,14 @@ export default function AdminDashboard() {
             style={{ padding: '0.65rem 1.5rem' }}
           >
             <FileText size={18} /> Reports & History ({safeHistory.length})
+          </button>
+
+          <button
+            onClick={() => { setActiveTab('email'); sound.playTick(); }}
+            className={`btn ${activeTab === 'email' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ padding: '0.65rem 1.5rem' }}
+          >
+            <Mail size={18} /> Email Service
           </button>
 
           {!isSuperAdmin && (
@@ -526,6 +632,133 @@ export default function AdminDashboard() {
             )}
           </div>
         )}
+        {/* ===================================== */}
+        {/* TAB 3: ADMIN EMAIL SERVICE */}
+        {/* ===================================== */}
+        {activeTab === 'email' && (
+          <div style={{ maxWidth: '780px', margin: '0 auto' }}>
+            <div className="glass-panel" style={{ padding: '1.25rem 1.5rem', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <Mail size={24} color="#ffda6b" />
+                <div>
+                  <div style={{ fontWeight: '800', fontSize: '1rem' }}>Admin Email Service</div>
+                  <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                    {emailStatus.configured
+                      ? `Sender configured: ${emailStatus.sender}`
+                      : 'Email service is not configured in server environment.'}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleVerifySmtp}
+                disabled={verifyingSmtp || !emailStatus.configured}
+                className="btn btn-secondary"
+                style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}
+              >
+                <Check size={15} /> {verifyingSmtp ? 'Verifying...' : 'Test SMTP Connection'}
+              </button>
+            </div>
+
+            {emailFeedback && (
+              <div style={{
+                background: emailFeedback.type === 'success' ? 'rgba(38, 137, 12, 0.25)' : 'rgba(226, 27, 60, 0.25)',
+                border: `1px solid ${emailFeedback.type === 'success' ? '#26890c' : '#e21b3c'}`,
+                color: emailFeedback.type === 'success' ? '#66ee88' : '#ff99aa',
+                padding: '0.85rem 1rem', borderRadius: '10px', marginBottom: '1.25rem', fontSize: '0.9rem'
+              }}>
+                {emailFeedback.text}
+              </div>
+            )}
+
+            <form onSubmit={handleSendAdminEmail} className="glass-panel" style={{ padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.4rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  <label style={{ fontSize: '0.88rem', fontWeight: '700', color: 'var(--text-muted)' }}>
+                    Recipients (comma or newline separated, max 50)
+                  </label>
+                  {isSuperAdmin && safeUserList.some(u => u.status === 'approved') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const approvedEmails = safeUserList.filter(u => u.status === 'approved').map(u => u.email).join(', ');
+                        setEmailRecipients(approvedEmails);
+                      }}
+                      className="btn btn-secondary"
+                      style={{ padding: '0.25rem 0.65rem', fontSize: '0.75rem' }}
+                    >
+                      Fill Approved Admins
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  rows={2}
+                  required
+                  value={emailRecipients}
+                  onChange={(e) => setEmailRecipients(e.target.value)}
+                  placeholder="student1@example.com, student2@example.com"
+                  className="form-input"
+                  style={{ resize: 'vertical' }}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '1rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: '700', marginBottom: '0.4rem', color: 'var(--text-muted)' }}>
+                    Subject
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={emailSubject}
+                    onChange={(e) => setEmailSubject(e.target.value)}
+                    placeholder="Live Quiz Invitation / Announcement"
+                    className="form-input"
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: '700', marginBottom: '0.4rem', color: 'var(--text-muted)' }}>
+                    Quiz PIN (optional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={8}
+                    value={emailQuizPin}
+                    onChange={(e) => setEmailQuizPin(e.target.value.replace(/\D/g, ''))}
+                    placeholder="e.g. 123456"
+                    className="form-input"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: '700', marginBottom: '0.4rem', color: 'var(--text-muted)' }}>
+                  Message
+                </label>
+                <textarea
+                  rows={5}
+                  required
+                  value={emailMessage}
+                  onChange={(e) => setEmailMessage(e.target.value)}
+                  placeholder="Write your message or quiz instructions here..."
+                  className="form-input"
+                  style={{ resize: 'vertical' }}
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={sendingEmail || !emailStatus.configured}
+                className="btn btn-primary"
+                style={{ height: '48px', fontSize: '1rem' }}
+              >
+                <Send size={18} />
+                <span>{sendingEmail ? 'Sending Email...' : 'Send Email'}</span>
+              </button>
+            </form>
+          </div>
+        )}
       </main>
 
       {/* Detailed Student Report Modal */}
@@ -548,12 +781,40 @@ export default function AdminDashboard() {
                 </div>
               </div>
               <button
-                onClick={() => setSelectedReport(null)}
+                onClick={() => { setSelectedReport(null); setReportEmailMsg(''); setReportEmailTo(''); }}
                 style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}
               >
                 <X size={24} />
               </button>
             </div>
+
+            {emailStatus.configured && (
+              <form onSubmit={handleSendReportEmail} style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '1rem', padding: '0.75rem 1rem', background: 'rgba(255,255,255,0.05)', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.1)' }}>
+                <Mail size={16} color="#ffda6b" />
+                <input
+                  type="text"
+                  required
+                  value={reportEmailTo}
+                  onChange={(e) => setReportEmailTo(e.target.value)}
+                  placeholder="Email this report to (e.g. teacher@example.com)"
+                  className="form-input"
+                  style={{ flex: 1, minWidth: '220px', padding: '0.45rem 0.75rem', fontSize: '0.88rem' }}
+                />
+                <button
+                  type="submit"
+                  disabled={sendingReportEmail}
+                  className="btn btn-accent"
+                  style={{ padding: '0.45rem 1rem', fontSize: '0.85rem' }}
+                >
+                  <Send size={14} /> {sendingReportEmail ? 'Sending...' : 'Email Report'}
+                </button>
+                {reportEmailMsg && (
+                  <span style={{ fontSize: '0.82rem', color: reportEmailMsg.startsWith('Error:') ? '#ff8899' : '#66ee88', fontWeight: '700' }}>
+                    {reportEmailMsg}
+                  </span>
+                )}
+              </form>
+            )}
 
             <div style={{ overflowY: 'auto', flex: 1, paddingRight: '0.5rem' }}>
               {/* Leaderboard Table */}
