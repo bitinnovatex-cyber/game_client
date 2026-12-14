@@ -91,14 +91,41 @@ export async function apiFetch(path, options = {}) {
   return data;
 }
 
+// Resolve base domain for QR Codes and direct participant links (from env or window.location)
+export function getBaseDomain() {
+  const envDomain =
+    import.meta.env.VITE_DOMAIN_URL ||
+    import.meta.env.VITE_CLIENT_URL ||
+    import.meta.env.VITE_BASE_URL ||
+    import.meta.env.CLIENT_URL;
+
+  if (envDomain && typeof envDomain === 'string' && envDomain.startsWith('http')) {
+    return envDomain.replace(/\/+$/, '');
+  }
+  if (typeof window !== 'undefined' && window.location.origin) {
+    return window.location.origin.replace(/\/+$/, '');
+  }
+  return 'http://localhost:5173';
+}
+
+// Generate direct scan/join URL (e.g., https://domain/quiz_participate/123456)
+export function getParticipantJoinUrl(pinOrId) {
+  const base = getBaseDomain();
+  return `${base}/quiz_participate/${pinOrId}`;
+}
+
 let socketInstance = null;
 export function getSocket() {
   if (!socketInstance) {
     socketInstance = io(WS_BASE, {
       transports: ['websocket', 'polling'],
-      reconnectionAttempts: 10,
-      reconnectionDelay: 1000
+      reconnection: true,
+      reconnectionAttempts: 25,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+      timeout: 20000
     });
   }
   return socketInstance;
 }
+

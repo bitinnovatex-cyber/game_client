@@ -75,8 +75,19 @@ export default function App() {
     if (path.startsWith('/admin')) {
       return { page: 'admin' };
     }
+    if (path.startsWith('/quiz_participate/') || path.startsWith('/join/')) {
+      const pin = path.replace(/^\/(quiz_participate|join)\//, '').split('/')[0].split('?')[0];
+      return { page: 'quiz', pin };
+    }
+    if (path.startsWith('/quiz_participate')) {
+      const searchParams = new URLSearchParams(window.location.search);
+      const pin = searchParams.get('pin') || '';
+      return { page: 'quiz', pin };
+    }
     // Default: Root URL for participants ONLY
-    return { page: 'quiz' };
+    const searchParams = new URLSearchParams(window.location.search);
+    const pin = searchParams.get('pin') || '';
+    return { page: 'quiz', pin };
   }
 
   useEffect(() => {
@@ -113,7 +124,7 @@ export default function App() {
         return <AdminHostLive sessionId={currentRoute.sessionId} />;
       case 'quiz':
       default:
-        return <ParticipantQuiz />;
+        return <ParticipantQuiz initialPin={currentRoute.pin} />;
     }
   };
 

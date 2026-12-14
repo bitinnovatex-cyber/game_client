@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
-import { apiFetch, getSocket } from '../api';
+import QRCode from 'qrcode';
+import { apiFetch, getSocket, getParticipantJoinUrl, getBaseDomain } from '../api';
 import sound from '../soundEngine';
 import SoundToggle from '../components/SoundToggle';
 import { 
@@ -20,7 +21,11 @@ import {
   Square,
   BarChart2,
   UserX,
-  Search
+  Search,
+  QrCode,
+  Copy,
+  Check,
+  ExternalLink
 } from 'lucide-react';
 
 const SHAPES = [
@@ -42,11 +47,55 @@ export default function AdminHostLive({ sessionId }) {
   const [isLastQuestion, setIsLastQuestion] = useState(false);
   const [podiumData, setPodiumData] = useState(null);
 
+  // QR Code & Join Link state
+  const [qrCodeUrl, setQrCodeUrl] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+
   // Players Management Modal state (available at all stages)
   const [showPlayerModal, setShowPlayerModal] = useState(false);
   const [playerSearch, setPlayerSearch] = useState('');
 
   const socketRef = useRef(null);
+  const localTimerRef = useRef(null);
+
+  const clearLocalTimer = () => {
+    if (localTimerRef.current) {
+      clearInterval(localTimerRef.current);
+      localTimerRef.current = null;
+    }
+  };
+
+  const joinUrl = session?.pin ? getParticipantJoinUrl(session.pin) : '';
+
+  useEffect(() => {
+    if (session?.pin) {
+      const url = getParticipantJoinUrl(session.pin);
+      QRCode.toDataURL(url, {
+        width: 420,
+        margin: 2,
+        color: {
+          dark: '#130338',
+          light: '#ffffff'
+        },
+        errorCorrectionLevel: 'M'
+      }).then(dataUri => {
+        setQrCodeUrl(dataUri);
+      }).catch(err => {
+        console.error('Failed to generate QR code:', err);
+      });
+    }
+  }, [session?.pin]);
+
+  const handleCopyLink = () => {
+    if (!joinUrl) return;
+    navigator.clipboard.writeText(joinUrl).then(() => {
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    }).catch(() => {
+      prompt('Copy this join link:', joinUrl);
+    });
+  };
 
   const handleKickPlayer = (playerId, nickname) => {
     if (window.confirm(`Kick "${nickname}" out of the quiz?`)) {
@@ -84,13 +133,16 @@ export default function AdminHostLive({ sessionId }) {
     });
 
     socket.on('lobby-update', (data) => {
-      setPlayers(data.players || []);
+      if (data.players) {
+        setPlayers(data.players);
+      }
       if (session) {
-        setSession(prev => ({ ...prev, pin: data.pin, title: data.quizTitle }));
+        setSession(prev => ({ ...prev, pin: data.pin || prev.pin, title: data.quizTitle || prev.title }));
       }
     });
 
     socket.on('question-intro', (data) => {
+      clearLocalTimer();
       setGameState('intro');
       setCurrentQuestion(data);
       setAnsweredCount(0);
@@ -103,19 +155,39 @@ export default function AdminHostLive({ sessionId }) {
     });
 
     socket.on('question-start', (data) => {
+      clearLocalTimer();
       setGameState('question');
       setCurrentQuestion(data);
       setTimeLeft(data.timeLimit);
       setAnsweredCount(0);
       sound.playSelect();
+
+      // High-precision local timer guarantees countdown never freezes at 5 if packets lag
+      const startTime = data.qStartTime || Date.now();
+      const endTime = startTime + (data.timeLimit * 1000);
+
+      localTimerRef.current = setInterval(() => {
+        const remaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
+        setTimeLeft(remaining);
+        if (remaining <= 5 && remaining > 0) {
+          sound.playHurryTick();
+        } else if (remaining > 5) {
+          sound.playTick();
+        }
+        if (remaining <= 0) {
+          clearLocalTimer();
+        }
+      }, 1000);
     });
 
     socket.on('timer-tick', (data) => {
+      // Server synchronization
       setTimeLeft(data.timeLeft);
-      if (data.timeLeft <= 5 && data.timeLeft > 0) {
-        sound.playHurryTick();
-      } else {
-        sound.playTick();
+      if (data.answeredCount !== undefined) {
+        setAnsweredCount(data.answeredCount);
+      }
+      if (data.timeLeft <= 0) {
+        clearLocalTimer();
       }
     });
 
@@ -124,12 +196,14 @@ export default function AdminHostLive({ sessionId }) {
     });
 
     socket.on('question-result', (data) => {
+      clearLocalTimer();
       setGameState('result');
       setResultData(data);
       sound.playCorrect();
     });
 
     socket.on('show-leaderboard', (data) => {
+      clearLocalTimer();
       setGameState('leaderboard');
       setLeaderboard(data.leaderboard || []);
       setIsLastQuestion(!!data.isLastQuestion);
@@ -137,6 +211,7 @@ export default function AdminHostLive({ sessionId }) {
     });
 
     socket.on('game-podium', (data) => {
+      clearLocalTimer();
       setGameState('podium');
       setPodiumData(data);
       sound.playFanfare();
@@ -148,6 +223,7 @@ export default function AdminHostLive({ sessionId }) {
     });
 
     return () => {
+      clearLocalTimer();
       socket.off('lobby-update');
       socket.off('question-intro');
       socket.off('intro-tick');
@@ -287,6 +363,86 @@ export default function AdminHostLive({ sessionId }) {
     );
   };
 
+  // Standalone QR Code Modal (can be summoned at any stage, e.g. for late joiners)
+  const renderQrModal = () => {
+    if (!showQrModal) return null;
+    return (
+      <div style={{
+        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(10px)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000, padding: '1rem'
+      }}>
+        <div className="glass-panel animate-pop" style={{
+          maxWidth: '520px', width: '100%', background: '#1c0842', padding: '2rem', textAlign: 'center', position: 'relative',
+          border: '2px solid rgba(255,255,255,0.2)', borderRadius: '24px'
+        }}>
+          <button
+            onClick={() => setShowQrModal(false)}
+            style={{ position: 'absolute', top: '1rem', right: '1rem', background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}
+          >
+            <X size={24} />
+          </button>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', marginBottom: '0.5rem' }}>
+            <QrCode size={26} color="#ffda6b" />
+            <h3 style={{ fontSize: '1.6rem', fontWeight: '900' }}>Join Live Quiz</h3>
+          </div>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', marginBottom: '1.25rem' }}>
+            Scan with smartphone camera to jump straight into the game!
+          </p>
+
+          {qrCodeUrl && (
+            <div style={{
+              display: 'inline-block',
+              padding: '12px',
+              background: '#ffffff',
+              borderRadius: '20px',
+              boxShadow: '0 8px 32px rgba(0,0,0,0.45)',
+              marginBottom: '1.25rem'
+            }}>
+              <img src={qrCodeUrl} alt="Join QR Code" style={{ width: '250px', height: '250px', display: 'block', borderRadius: '10px' }} />
+            </div>
+          )}
+
+          <div style={{
+            background: 'rgba(255,255,255,0.08)',
+            border: '1px solid rgba(255,255,255,0.12)',
+            borderRadius: '14px',
+            padding: '0.9rem',
+            marginBottom: '1.25rem'
+          }}>
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: '800', marginBottom: '0.2rem' }}>
+              GAME PIN
+            </div>
+            <div style={{ fontSize: '2.5rem', fontWeight: '900', color: '#ffda6b', letterSpacing: '5px' }}>
+              {session?.pin}
+            </div>
+            <div style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.7)', marginTop: '0.35rem', wordBreak: 'break-all' }}>
+              {joinUrl}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center' }}>
+            <button
+              onClick={handleCopyLink}
+              className="btn btn-primary"
+              style={{ padding: '0.65rem 1.4rem', fontSize: '0.95rem' }}
+            >
+              {copiedLink ? <Check size={16} color="#4ade80" /> : <Copy size={16} />}
+              <span>{copiedLink ? 'Link Copied!' : 'Copy Direct Link'}</span>
+            </button>
+            <button
+              onClick={() => setShowQrModal(false)}
+              className="btn btn-secondary"
+              style={{ padding: '0.65rem 1.4rem', fontSize: '0.95rem' }}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   if (!session) {
     return (
       <div className="app-container" style={{ alignItems: 'center', justifyContent: 'center' }}>
@@ -309,6 +465,15 @@ export default function AdminHostLive({ sessionId }) {
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
             <button
+              onClick={handleCopyLink}
+              className="btn btn-secondary"
+              style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}
+              title="Copy join link to clipboard"
+            >
+              {copiedLink ? <Check size={16} color="#4ade80" /> : <Copy size={16} />}
+              <span>{copiedLink ? 'Link Copied!' : 'Copy Link'}</span>
+            </button>
+            <button
               onClick={() => setShowPlayerModal(true)}
               className="btn btn-secondary"
               style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}
@@ -322,48 +487,116 @@ export default function AdminHostLive({ sessionId }) {
           </div>
         </header>
 
-        {/* Big PIN Presentation Banner */}
-        <div style={{ textAlign: 'center', padding: '2rem 1rem' }}>
-          <div style={{ fontSize: '1.2rem', fontWeight: '700', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
-            Open the website on your screen to join with Game PIN:
-          </div>
-          <div className="animate-pop" style={{
-            display: 'inline-block',
-            background: '#ffffff',
-            color: '#130338',
-            fontSize: '4.5rem',
-            fontWeight: '900',
-            padding: '1rem 3.5rem',
-            borderRadius: '20px',
-            boxShadow: 'var(--shadow-lg), 0 0 35px rgba(255,255,255,0.4)',
-            letterSpacing: '6px'
+        {/* Projector-Optimized Dual Presentation: QR Code + Big Game PIN */}
+        <div style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '3.5rem',
+          padding: '1.5rem 2rem',
+          maxWidth: '1200px',
+          margin: '0 auto',
+          width: '100%'
+        }}>
+          {/* QR Code Presentation Box */}
+          <div className="glass-panel animate-pop" style={{
+            padding: '1.5rem',
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            background: 'rgba(255,255,255,0.08)',
+            border: '2px solid rgba(255,255,255,0.2)',
+            boxShadow: '0 12px 40px rgba(0,0,0,0.4)',
+            borderRadius: '24px'
           }}>
-            {session.pin}
+            <div style={{ fontSize: '1rem', fontWeight: '800', color: '#ffda6b', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <QrCode size={22} />
+              <span>SCAN TO JOIN INSTANTLY</span>
+            </div>
+
+            {qrCodeUrl ? (
+              <div style={{
+                background: '#ffffff',
+                padding: '10px',
+                borderRadius: '16px',
+                boxShadow: '0 8px 30px rgba(0,0,0,0.3)',
+                display: 'inline-block'
+              }}>
+                <img
+                  src={qrCodeUrl}
+                  alt="Scan to join quiz"
+                  style={{ width: '220px', height: '220px', display: 'block', borderRadius: '8px' }}
+                />
+              </div>
+            ) : (
+              <div style={{ width: '220px', height: '220px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+                Generating QR...
+              </div>
+            )}
+
+            <div style={{ marginTop: '0.75rem', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+              Scan with phone camera
+            </div>
           </div>
 
-          <div style={{ marginTop: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', fontSize: '1.25rem', fontWeight: '800', color: '#ffda6b' }}>
-            <Users size={24} />
-            <span>{players.length} Players Joined</span>
+          {/* Big PIN & Direct Link Details */}
+          <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: '320px' }}>
+            <div style={{ fontSize: '1.15rem', fontWeight: '700', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
+              Or join on your browser with Game PIN:
+            </div>
+
+            <div className="animate-pop" style={{
+              display: 'inline-block',
+              background: '#ffffff',
+              color: '#130338',
+              fontSize: '4.5rem',
+              fontWeight: '900',
+              padding: '0.75rem 3.5rem',
+              borderRadius: '20px',
+              boxShadow: 'var(--shadow-lg), 0 0 35px rgba(255,255,255,0.35)',
+              letterSpacing: '6px'
+            }}>
+              {session.pin}
+            </div>
+
+            <div style={{ marginTop: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <button
+                onClick={handleCopyLink}
+                className="btn btn-secondary"
+                style={{ padding: '0.5rem 1.25rem', fontSize: '0.9rem' }}
+                title="Copy direct join link to clipboard"
+              >
+                {copiedLink ? <Check size={16} color="#4ade80" /> : <Copy size={16} />}
+                <span>{copiedLink ? 'Link Copied!' : 'Copy Direct Link'}</span>
+              </button>
+            </div>
+
+            <div style={{ marginTop: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', fontSize: '1.35rem', fontWeight: '800', color: '#ffda6b' }}>
+              <Users size={26} />
+              <span>{players.length} Students Joined</span>
+            </div>
           </div>
         </div>
 
-        {/* Joined Players Grid with Kick Controls */}
+        {/* Joined Players Grid with Kick Controls - Optimized for up to 1000 players */}
         <main style={{ flex: 1, padding: '1rem 3rem', overflowY: 'auto' }}>
           {players.length === 0 ? (
-            <div style={{ textAlign: 'center', color: 'rgba(255,255,255,0.5)', fontSize: '1.2rem', marginTop: '2rem' }}>
-              Waiting for participants to join...
+            <div style={{ textAlign: 'center', color: 'rgba(255,255,255,0.5)', fontSize: '1.2rem', marginTop: '1.5rem' }}>
+              Waiting for participants to scan QR code or enter PIN...
             </div>
           ) : (
             <div style={{
               display: 'flex',
               flexWrap: 'wrap',
-              gap: '1rem',
+              gap: '0.85rem',
               justifyContent: 'center',
               alignItems: 'center',
-              maxWidth: '1100px',
+              maxWidth: '1200px',
               margin: '0 auto'
             }}>
-              {players.map((p) => (
+              {players.slice(0, 60).map((p) => (
                 <div
                   key={p.id}
                   className="animate-pop"
@@ -371,9 +604,9 @@ export default function AdminHostLive({ sessionId }) {
                     background: 'rgba(255,255,255,0.15)',
                     backdropFilter: 'blur(8px)',
                     border: '1px solid rgba(255,255,255,0.25)',
-                    padding: '0.65rem 1.25rem',
+                    padding: '0.5rem 1.15rem',
                     borderRadius: '25px',
-                    fontSize: '1.25rem',
+                    fontSize: '1.15rem',
                     fontWeight: '800',
                     color: '#ffffff',
                     display: 'inline-flex',
@@ -389,8 +622,8 @@ export default function AdminHostLive({ sessionId }) {
                       background: 'rgba(226, 27, 60, 0.4)',
                       border: 'none',
                       borderRadius: '50%',
-                      width: '26px',
-                      height: '26px',
+                      width: '24px',
+                      height: '24px',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -404,6 +637,20 @@ export default function AdminHostLive({ sessionId }) {
                   </button>
                 </div>
               ))}
+
+              {players.length > 60 && (
+                <div style={{
+                  background: 'rgba(255, 218, 107, 0.2)',
+                  border: '1px solid rgba(255, 218, 107, 0.4)',
+                  padding: '0.5rem 1.25rem',
+                  borderRadius: '25px',
+                  fontSize: '1.1rem',
+                  fontWeight: '800',
+                  color: '#ffda6b'
+                }}>
+                  + {players.length - 60} more students joined
+                </div>
+              )}
             </div>
           )}
         </main>
@@ -431,6 +678,7 @@ export default function AdminHostLive({ sessionId }) {
         </footer>
 
         {renderPlayerModal()}
+        {renderQrModal()}
       </div>
     );
   }
@@ -450,6 +698,7 @@ export default function AdminHostLive({ sessionId }) {
           </h1>
         </div>
         {renderPlayerModal()}
+        {renderQrModal()}
       </div>
     );
   }
@@ -463,7 +712,7 @@ export default function AdminHostLive({ sessionId }) {
 
     return (
       <div className="app-container">
-        {/* Top Bar */}
+        {/* Top Bar with Late-Join QR Access */}
         <header className="navbar" style={{ padding: '0.75rem 2.5rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
             <span style={{ fontSize: '1.2rem', fontWeight: '900' }}>
@@ -471,7 +720,16 @@ export default function AdminHostLive({ sessionId }) {
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <button
+              onClick={() => setShowQrModal(true)}
+              className="btn btn-secondary"
+              style={{ padding: '0.45rem 0.9rem', fontSize: '0.85rem' }}
+              title="Show QR Code and PIN for late joiners"
+            >
+              <QrCode size={16} /> QR / PIN: {session?.pin}
+            </button>
+
             <button
               onClick={() => setShowPlayerModal(true)}
               className="btn btn-secondary"
@@ -555,6 +813,7 @@ export default function AdminHostLive({ sessionId }) {
         </main>
 
         {renderPlayerModal()}
+        {renderQrModal()}
       </div>
     );
   }
@@ -687,6 +946,7 @@ export default function AdminHostLive({ sessionId }) {
         </main>
 
         {renderPlayerModal()}
+        {renderQrModal()}
       </div>
     );
   }
@@ -770,6 +1030,7 @@ export default function AdminHostLive({ sessionId }) {
         </main>
 
         {renderPlayerModal()}
+        {renderQrModal()}
       </div>
     );
   }
@@ -857,6 +1118,7 @@ export default function AdminHostLive({ sessionId }) {
         </div>
 
         {renderPlayerModal()}
+        {renderQrModal()}
       </div>
     );
   }

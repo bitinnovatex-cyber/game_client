@@ -28,12 +28,13 @@ const SHAPES = [
   { icon: Square, color: 'color-green', label: 'Green Square', bg: '#26890c' }
 ];
 
-export default function ParticipantQuiz() {
-  // Extract initial PIN from URL query param if present (?pin=123456)
+export default function ParticipantQuiz({ initialPin = '' }) {
+  // Extract initial PIN from props, URL path, or query param (?pin=123456)
   const queryParams = new URLSearchParams(window.location.search);
-  const initialPinParam = queryParams.get('pin') || '';
+  const urlPin = queryParams.get('pin') || '';
+  const effectivePin = (initialPin || urlPin || '').trim();
 
-  const [pinInput, setPinInput] = useState(initialPinParam);
+  const [pinInput, setPinInput] = useState(effectivePin);
   const [activeQuizInfo, setActiveQuizInfo] = useState(null);
   const [checkingPin, setCheckingPin] = useState(false);
   const [pinError, setPinError] = useState('');
@@ -68,6 +69,14 @@ export default function ParticipantQuiz() {
   const socketRef = useRef(null);
   const activeQuizRef = useRef(null);
   const joinedPlayerRef = useRef(joinedPlayer);
+  const localTimerRef = useRef(null);
+
+  const clearLocalTimer = () => {
+    if (localTimerRef.current) {
+      clearInterval(localTimerRef.current);
+      localTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     activeQuizRef.current = activeQuizInfo;
@@ -82,18 +91,19 @@ export default function ParticipantQuiz() {
     }
   }, [joinedPlayer]);
 
-  // If initial PIN param was passed in URL, automatically validate it
+  // If initial PIN or scanned QR link was passed, automatically validate and jump to nickname screen
   useEffect(() => {
-    if (initialPinParam && /^\d{6}$/.test(initialPinParam.trim()) && !joinedPlayer) {
-      validateAndLookupPin(initialPinParam.trim());
+    if (effectivePin && !joinedPlayer) {
+      setPinInput(effectivePin);
+      validateAndLookupPin(effectivePin);
     }
-  }, [initialPinParam]);
+  }, [effectivePin]);
 
-  // Validate 6-digit game PIN
+  // Validate Game PIN or Session UUID
   const validateAndLookupPin = async (pinToTest) => {
     const clean = (pinToTest || pinInput).trim();
-    if (!/^\d{6}$/.test(clean)) {
-      setPinError('Please enter a valid 6-digit Game PIN.');
+    if (!clean) {
+      setPinError('Please enter a valid Game PIN or scan QR code.');
       sound.playWrong();
       return;
     }
@@ -106,14 +116,15 @@ export default function ParticipantQuiz() {
       const res = await apiFetch(`/api/sessions/pin/${clean}`);
       if (res.valid && res.session) {
         setActiveQuizInfo(res.session);
+        setPinInput(res.session.pin);
         setGameState('nickname');
-        sound.playCorrect();
+        sound.playSelect();
       } else {
-        setPinError(res.error || 'No active quiz found with this PIN.');
+        setPinError('Quiz session not found or has concluded.');
         sound.playWrong();
       }
     } catch (err) {
-      setPinError(err.message || 'Game PIN not found or game has already ended.');
+      setPinError(err.message || 'Quiz session not found or has concluded.');
       sound.playWrong();
     } finally {
       setCheckingPin(false);
@@ -174,6 +185,7 @@ export default function ParticipantQuiz() {
     });
 
     socket.on('question-intro', (data) => {
+      clearLocalTimer();
       setGameState('intro');
       setCurrentQuestion(data);
       setSelectedOptionId(null);
@@ -186,24 +198,47 @@ export default function ParticipantQuiz() {
     });
 
     socket.on('question-start', (data) => {
+      clearLocalTimer();
       setGameState('question');
       setCurrentQuestion(data);
       setTimeLeft(data.timeLimit);
       setSelectedOptionId(null);
       setResultData(null);
       sound.playSelect();
+
+      // High-precision local countdown timer ensures timer never hangs even with high network latency
+      const startTime = data.qStartTime || Date.now();
+      const endTime = startTime + (data.timeLimit * 1000);
+
+      localTimerRef.current = setInterval(() => {
+        const remaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
+        setTimeLeft(remaining);
+        if (remaining <= 5 && remaining > 0) {
+          sound.playHurryTick();
+        } else if (remaining > 5) {
+          sound.playTick();
+        }
+        if (remaining <= 0) {
+          clearLocalTimer();
+        }
+      }, 1000);
     });
 
     socket.on('timer-tick', (data) => {
       setTimeLeft(data.timeLeft);
-      if (data.timeLeft <= 5 && data.timeLeft > 0) {
-        sound.playHurryTick();
-      } else {
-        sound.playTick();
+      if (data.timeLeft <= 0) {
+        clearLocalTimer();
       }
     });
 
+    // Room-wide result signal: immediately transition out of question countdown so screen never hangs at 5
+    socket.on('question-result', () => {
+      clearLocalTimer();
+      setGameState(prev => (prev === 'question' || prev === 'answered') ? 'result' : prev);
+    });
+
     socket.on('player-question-result', (data) => {
+      clearLocalTimer();
       setGameState('result');
       setResultData(data);
       if (data.isCorrect) {
@@ -214,12 +249,14 @@ export default function ParticipantQuiz() {
     });
 
     socket.on('show-leaderboard', (data) => {
+      clearLocalTimer();
       setGameState('leaderboard');
       setLeaderboardData(data.leaderboard);
       sound.playSelect();
     });
 
     socket.on('game-podium', (data) => {
+      clearLocalTimer();
       setGameState('podium');
       setPodiumData(data);
       sound.playFanfare();
@@ -231,6 +268,7 @@ export default function ParticipantQuiz() {
     });
 
     socket.on('player-kicked', (data) => {
+      clearLocalTimer();
       console.log('Kicked from game:', data);
       setGameState('kicked');
       setJoinedPlayer(null);
@@ -240,6 +278,7 @@ export default function ParticipantQuiz() {
 
     // When the host ends the quiz: automatically refresh participants back to initial PIN screen
     socket.on('game-ended', () => {
+      clearLocalTimer();
       console.log('[Socket] Quiz has concluded by host. Resetting back to Game PIN.');
       sessionStorage.removeItem('skillsift_active_player');
       setJoinedPlayer(null);
@@ -249,12 +288,14 @@ export default function ParticipantQuiz() {
     });
 
     return () => {
+      clearLocalTimer();
       socket.off('connect', handleConnect);
       socket.off('lobby-update');
       socket.off('question-intro');
       socket.off('intro-tick');
       socket.off('question-start');
       socket.off('timer-tick');
+      socket.off('question-result');
       socket.off('player-question-result');
       socket.off('show-leaderboard');
       socket.off('game-podium');
@@ -736,7 +777,28 @@ export default function ParticipantQuiz() {
   // ==========================================
   // RENDER: 7. QUESTION RESULT
   // ==========================================
-  if (gameState === 'result' && resultData) {
+  if (gameState === 'result') {
+    if (!resultData) {
+      return (
+        <div className="app-container" style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '2rem' }}>
+          <div className="glass-panel animate-pop" style={{ maxWidth: '440px', width: '100%', padding: '3rem 2rem' }}>
+            <div style={{
+              width: '80px', height: '80px', borderRadius: '50%', background: 'rgba(255,255,255,0.15)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem'
+            }}>
+              <TimerIcon size={44} color="#ffda6b" />
+            </div>
+            <h2 style={{ fontSize: '2rem', fontWeight: '900', marginBottom: '0.5rem' }}>
+              Time's Up!
+            </h2>
+            <p style={{ color: 'var(--text-muted)', fontSize: '1.05rem' }}>
+              Calculating your score and rank...
+            </p>
+          </div>
+        </div>
+      );
+    }
+
     const isCorrect = resultData.isCorrect;
 
     return (
