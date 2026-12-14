@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import QRCode from 'qrcode';
-import { apiFetch, getSocket, getParticipantJoinUrl, getBaseDomain } from '../api';
+import { apiFetch, getSocket, getParticipantJoinUrl, getBaseDomain, getToken } from '../api';
 import sound from '../soundEngine';
 import SoundToggle from '../components/SoundToggle';
 import { 
@@ -98,6 +98,7 @@ export default function AdminHostLive({ sessionId }) {
   };
 
   const handleKickPlayer = (playerId, nickname) => {
+    if (!socketRef.current) return;
     if (window.confirm(`Kick "${nickname}" out of the quiz?`)) {
       sound.playTick();
       socketRef.current.emit('host-kick-player', { sessionId, playerId }, (res) => {
@@ -115,30 +116,49 @@ export default function AdminHostLive({ sessionId }) {
     const socket = getSocket();
     socketRef.current = socket;
 
-    // Join room as Host
-    socket.emit('host-join', { sessionId }, (res) => {
-      if (res && res.success) {
-        setSession(res.game);
-        setPlayers(res.game.players || []);
-        setGameState(res.game.state || 'lobby');
-        if (res.game.currentQuestion) {
-          setCurrentQuestion(res.game.currentQuestion);
-          setTimeLeft(res.game.timeLeft || 0);
-          setAnsweredCount(res.game.answeredCount || 0);
+    const handleConnect = () => {
+      // Join room as Host (also runs on reconnect so host never loses room membership)
+      socket.emit('host-join', { sessionId, token: getToken() }, (res) => {
+        if (res && res.success) {
+          setSession(res.game);
+          setPlayers(res.game.players || []);
+          setGameState(res.game.state || 'lobby');
+          if (res.game.currentQuestion) {
+            setCurrentQuestion(res.game.currentQuestion);
+            setTimeLeft(res.game.timeLeft || 0);
+            setAnsweredCount(res.game.answeredCount || 0);
+          }
+          if (res.game.resultData) {
+            setResultData(res.game.resultData);
+          }
+          if (res.game.leaderboard && res.game.leaderboard.length > 0) {
+            setLeaderboard(res.game.leaderboard);
+            setIsLastQuestion(!!res.game.isLastQuestion);
+          }
+          if (res.game.podiumData) {
+            setPodiumData(res.game.podiumData);
+          }
+        } else {
+          alert(res?.error || 'Could not connect to session as host');
+          window.location.hash = '#/admin';
         }
-      } else {
-        alert(res?.error || 'Could not connect to session as host');
-        window.location.hash = '#/admin';
-      }
-    });
+      });
+    };
+
+    socket.on('connect', handleConnect);
+    if (socket.connected) {
+      handleConnect();
+    }
 
     socket.on('lobby-update', (data) => {
       if (data.players) {
         setPlayers(data.players);
       }
-      if (session) {
-        setSession(prev => ({ ...prev, pin: data.pin || prev.pin, title: data.quizTitle || prev.title }));
-      }
+      setSession(prev => prev ? ({
+        ...prev,
+        pin: data.pin || prev.pin,
+        title: data.quizTitle || prev.title
+      }) : prev);
     });
 
     socket.on('question-intro', (data) => {
@@ -222,8 +242,14 @@ export default function AdminHostLive({ sessionId }) {
       });
     });
 
+    socket.on('game-ended', () => {
+      clearLocalTimer();
+      window.location.hash = '#/admin';
+    });
+
     return () => {
       clearLocalTimer();
+      socket.off('connect', handleConnect);
       socket.off('lobby-update');
       socket.off('question-intro');
       socket.off('intro-tick');
@@ -233,6 +259,7 @@ export default function AdminHostLive({ sessionId }) {
       socket.off('question-result');
       socket.off('show-leaderboard');
       socket.off('game-podium');
+      socket.off('game-ended');
     };
   }, [sessionId]);
 
@@ -755,6 +782,16 @@ export default function AdminHostLive({ sessionId }) {
             <h1 style={{ fontSize: '2rem', fontWeight: '900', lineHeight: '1.35' }}>
               {currentQuestion.questionText}
             </h1>
+            {currentQuestion.mediaUrl && (
+              <div style={{ marginTop: '1rem' }}>
+                <img
+                  src={currentQuestion.mediaUrl}
+                  alt="Question media"
+                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                  style={{ maxHeight: '220px', maxWidth: '100%', borderRadius: '12px', objectFit: 'contain' }}
+                />
+              </div>
+            )}
           </div>
         </div>
 
@@ -860,10 +897,11 @@ export default function AdminHostLive({ sessionId }) {
         <main style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '1rem 3rem' }}>
           <div className="stat-bar-container" style={{ maxWidth: '850px', width: '100%', margin: '0 auto' }}>
             {stats.map((count, idx) => {
+              const matchingOpt = allOptions.find(o => o.color_index === idx);
+              if (allOptions.length > 0 && !matchingOpt) return null;
               const shapeObj = SHAPES[idx];
               const ShapeIcon = shapeObj.icon;
               const heightPercent = Math.max((count / maxVal) * 100, 15);
-              const matchingOpt = allOptions.find(o => o.color_index === idx);
               const isCorrect = matchingOpt ? matchingOpt.is_correct : correctOptions.some(o => o.color_index === idx);
 
               return (

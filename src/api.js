@@ -20,7 +20,14 @@ export const API_BASE = rawServerUrl.replace(/\/+$/, '');
 export const WS_BASE = API_BASE;
 
 export function getToken() {
-  return localStorage.getItem('skillsift_admin_token') || localStorage.getItem('kahoot_admin_token') || '';
+  const token = localStorage.getItem('skillsift_admin_token') || localStorage.getItem('kahoot_admin_token') || '';
+  if (!token) return '';
+  const payload = decodeJwtPayload(token);
+  if (!payload || (payload.exp && payload.exp * 1000 < Date.now())) {
+    clearToken();
+    return '';
+  }
+  return token;
 }
 
 export function setToken(token) {
@@ -37,8 +44,7 @@ export function clearToken() {
   localStorage.removeItem('kahoot_admin_token');
 }
 
-export function getUserFromToken() {
-  const token = getToken();
+function decodeJwtPayload(token) {
   if (!token) return null;
   try {
     const parts = token.split('.');
@@ -60,6 +66,11 @@ export function getUserFromToken() {
     return null;
   }
   return null;
+}
+
+export function getUserFromToken() {
+  const token = getToken();
+  return decodeJwtPayload(token);
 }
 
 export async function apiFetch(path, options = {}) {

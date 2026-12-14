@@ -105,8 +105,11 @@ export default function SlideStudio({ quizId }) {
   const handleAddSlide = () => {
     sound.playSelect();
     const newSlide = DEFAULT_QUESTION();
-    setSlides(prev => [...prev, newSlide]);
-    setActiveSlideIndex(slides.length);
+    setSlides(prev => {
+      const next = [...prev, newSlide];
+      setActiveSlideIndex(next.length - 1);
+      return next;
+    });
   };
 
   const handleDuplicateSlide = (index, e) => {
@@ -129,7 +132,9 @@ export default function SlideStudio({ quizId }) {
     }
     sound.playTick();
     setSlides(prev => prev.filter((_, i) => i !== index));
-    if (activeSlideIndex >= slides.length - 1) {
+    if (index < activeSlideIndex) {
+      setActiveSlideIndex(prev => Math.max(0, prev - 1));
+    } else if (activeSlideIndex >= slides.length - 1) {
       setActiveSlideIndex(Math.max(0, slides.length - 2));
     }
   };
@@ -151,11 +156,10 @@ export default function SlideStudio({ quizId }) {
 
   // Option mutations
   const handleOptionTextChange = (optIndex, text) => {
-    const updatedOptions = [...(currentSlide.options || [])];
-    if (updatedOptions[optIndex]) {
-      updatedOptions[optIndex].option_text = text;
-      updateCurrentSlide({ options: updatedOptions });
-    }
+    const updatedOptions = (currentSlide.options || []).map((opt, idx) =>
+      idx === optIndex ? { ...opt, option_text: text } : opt
+    );
+    updateCurrentSlide({ options: updatedOptions });
   };
 
   const handleToggleCorrect = (optIndex) => {
@@ -254,8 +258,10 @@ export default function SlideStudio({ quizId }) {
       if (res.questions && res.questions.length > 0) {
         sound.playFanfare();
         // Append generated questions to slides
-        setSlides(prev => [...prev, ...res.questions]);
-        setActiveSlideIndex(slides.length);
+        setSlides(prev => {
+          setActiveSlideIndex(prev.length);
+          return [...prev, ...res.questions];
+        });
         setShowAiModal(false);
         setAiTopic('');
       } else {
@@ -320,7 +326,8 @@ export default function SlideStudio({ quizId }) {
               fontWeight: '800',
               padding: '0.2rem 0.5rem',
               outline: 'none',
-              width: '320px'
+              width: '320px',
+              maxWidth: '100%'
             }}
           />
         </div>
@@ -507,7 +514,7 @@ export default function SlideStudio({ quizId }) {
               <Award size={16} color="#ffda6b" />
               <span style={{ fontSize: '0.85rem', fontWeight: '700', color: 'var(--text-muted)' }}>Points:</span>
               <select
-                value={currentSlide.points || 1000}
+                value={currentSlide.points ?? 1000}
                 onChange={(e) => updateCurrentSlide({ points: parseInt(e.target.value, 10) })}
                 className="form-input"
                 style={{ width: '110px', padding: '0.35rem 0.5rem', fontSize: '0.85rem' }}

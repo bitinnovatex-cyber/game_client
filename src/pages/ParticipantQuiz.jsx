@@ -64,7 +64,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
   const [resultData, setResultData] = useState(null);
   const [leaderboardData, setLeaderboardData] = useState(null);
   const [podiumData, setPodiumData] = useState(null);
-  const [lobbyPlayers, setLobbyPlayers] = useState([]);
+  const [lobbyCount, setLobbyCount] = useState(1);
 
   const socketRef = useRef(null);
   const activeQuizRef = useRef(null);
@@ -93,7 +93,12 @@ export default function ParticipantQuiz({ initialPin = '' }) {
 
   // If initial PIN or scanned QR link was passed, automatically validate and jump to nickname screen
   useEffect(() => {
-    if (effectivePin && !joinedPlayer) {
+    if (!effectivePin) return;
+    if (!joinedPlayer || (joinedPlayer.pin !== effectivePin && joinedPlayer.sessionId !== effectivePin)) {
+      if (joinedPlayer) {
+        sessionStorage.removeItem('skillsift_active_player');
+        setJoinedPlayer(null);
+      }
       setPinInput(effectivePin);
       validateAndLookupPin(effectivePin);
     }
@@ -141,6 +146,30 @@ export default function ParticipantQuiz({ initialPin = '' }) {
     const socket = getSocket();
     socketRef.current = socket;
 
+    const applyJoinState = (res) => {
+      setJoinedPlayer(res.player);
+      setActiveQuizInfo(prev => ({
+        ...(prev || {}),
+        id: res.player.sessionId,
+        pin: res.player.pin,
+        quizTitle: res.quizTitle || prev?.quizTitle || 'Live Quiz'
+      }));
+      if (res.playerCount !== undefined) {
+        setLobbyCount(res.playerCount);
+      }
+      setGameState(res.gameState || 'lobby');
+      if (res.currentQuestion) {
+        setCurrentQuestion(res.currentQuestion);
+        setTimeLeft(res.timeLeft || 0);
+        if (res.answered) {
+          setGameState('answered');
+        }
+      }
+      if (res.resultData) setResultData(res.resultData);
+      if (res.leaderboardData) setLeaderboardData(res.leaderboardData);
+      if (res.podiumData) setPodiumData(res.podiumData);
+    };
+
     const handleConnect = () => {
       console.log('[Socket] Connected / Reconnected');
       const saved = joinedPlayerRef.current;
@@ -153,15 +182,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
         }, (res) => {
           if (res && res.success) {
             console.log('[Socket] Re-attached successfully:', res);
-            setJoinedPlayer(res.player);
-            setGameState(res.gameState || 'lobby');
-            if (res.currentQuestion) {
-              setCurrentQuestion(res.currentQuestion);
-              setTimeLeft(res.timeLeft || 0);
-              if (res.answered) {
-                setGameState('answered');
-              }
-            }
+            applyJoinState(res);
           } else {
             console.log('[Socket] Saved session is expired or inactive:', res?.error);
             sessionStorage.removeItem('skillsift_active_player');
@@ -178,7 +199,11 @@ export default function ParticipantQuiz({ initialPin = '' }) {
     }
 
     socket.on('lobby-update', (data) => {
-      setLobbyPlayers(data.players || []);
+      if (data.playerCount !== undefined) {
+        setLobbyCount(data.playerCount);
+      } else if (Array.isArray(data.players)) {
+        setLobbyCount(data.players.length);
+      }
       if (data.quizTitle) {
         setActiveQuizInfo(prev => prev ? ({ ...prev, quizTitle: data.quizTitle }) : { quizTitle: data.quizTitle });
       }
@@ -276,15 +301,23 @@ export default function ParticipantQuiz({ initialPin = '' }) {
       sound.playWrong();
     });
 
-    // When the host ends the quiz: automatically refresh participants back to initial PIN screen
+    // When the host ends the quiz: cleanly reset participant back to initial PIN screen
     socket.on('game-ended', () => {
       clearLocalTimer();
       console.log('[Socket] Quiz has concluded by host. Resetting back to Game PIN.');
       sessionStorage.removeItem('skillsift_active_player');
       setJoinedPlayer(null);
       setActiveQuizInfo(null);
+      setPinInput('');
+      setPinError('');
+      setCurrentQuestion(null);
+      setResultData(null);
+      setLeaderboardData(null);
+      setPodiumData(null);
       setGameState('pin');
-      window.location.reload();
+      if (window.location.pathname !== '/' || window.location.search) {
+        window.history.replaceState({}, '', '/');
+      }
     });
 
     return () => {
@@ -329,6 +362,15 @@ export default function ParticipantQuiz({ initialPin = '' }) {
     }, (res) => {
       if (res && res.success) {
         setJoinedPlayer(res.player);
+        setActiveQuizInfo(prev => ({
+          ...(prev || {}),
+          id: res.player.sessionId,
+          pin: res.player.pin,
+          quizTitle: res.quizTitle || prev?.quizTitle || 'Live Quiz'
+        }));
+        if (res.playerCount !== undefined) {
+          setLobbyCount(res.playerCount);
+        }
         setGameState(res.gameState || 'lobby');
         if (res.currentQuestion) {
           setCurrentQuestion(res.currentQuestion);
@@ -337,6 +379,9 @@ export default function ParticipantQuiz({ initialPin = '' }) {
             setGameState('answered');
           }
         }
+        if (res.resultData) setResultData(res.resultData);
+        if (res.leaderboardData) setLeaderboardData(res.leaderboardData);
+        if (res.podiumData) setPodiumData(res.podiumData);
         sound.playSelect();
       } else {
         setNicknameError(res?.error || 'Failed to join game');
@@ -617,7 +662,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', color: '#ffda6b', fontWeight: '700', fontSize: '0.95rem' }}>
               <Users size={18} />
-              <span>{lobbyPlayers.length || 1} players in lobby</span>
+              <span>{lobbyCount} {lobbyCount === 1 ? 'player' : 'players'} in lobby</span>
             </div>
 
             <div style={{ marginTop: '1.5rem', color: 'rgba(255,255,255,0.7)', fontSize: '0.9rem', fontStyle: 'italic' }}>
@@ -694,6 +739,16 @@ export default function ParticipantQuiz({ initialPin = '' }) {
             <h2 style={{ fontSize: '1.45rem', fontWeight: '800', lineHeight: '1.4' }}>
               {currentQuestion?.questionText || 'Look at the main screen for the question!'}
             </h2>
+            {currentQuestion?.mediaUrl && (
+              <div style={{ marginTop: '0.85rem' }}>
+                <img
+                  src={currentQuestion.mediaUrl}
+                  alt="Question media"
+                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                  style={{ maxHeight: '180px', maxWidth: '100%', borderRadius: '10px', objectFit: 'contain' }}
+                />
+              </div>
+            )}
           </div>
         </div>
 

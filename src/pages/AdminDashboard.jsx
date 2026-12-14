@@ -544,7 +544,7 @@ export default function AdminDashboard() {
                   Session Report: {selectedReport.session.quiz_title}
                 </h2>
                 <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: '0.25rem' }}>
-                  PIN: {selectedReport.session.pin} • Total Players: {selectedReport.players.length} • Ended: {new Date(selectedReport.session.ended_at || selectedReport.session.started_at).toLocaleString()}
+                  PIN: {selectedReport.session.pin} • Total Players: {(selectedReport.players || []).length} • Ended: {new Date(selectedReport.session.ended_at || selectedReport.session.started_at).toLocaleString()}
                 </div>
               </div>
               <button
@@ -571,7 +571,7 @@ export default function AdminDashboard() {
                     </tr>
                   </thead>
                   <tbody>
-                    {selectedReport.players.map((p, idx) => (
+                    {(selectedReport.players || []).map((p, idx) => (
                       <tr key={p.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
                         <td style={{ padding: '0.75rem 1rem', fontWeight: '800' }}>#{idx + 1}</td>
                         <td style={{ padding: '0.75rem 1rem', fontWeight: '700' }}>{p.nickname}</td>
@@ -600,7 +600,7 @@ export default function AdminDashboard() {
                     </tr>
                   </thead>
                   <tbody>
-                    {selectedReport.answers.length === 0 ? (
+                    {(!selectedReport.answers || selectedReport.answers.length === 0) ? (
                       <tr>
                         <td colSpan={6} style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                           No individual answers logged for this session.
@@ -623,7 +623,7 @@ export default function AdminDashboard() {
                               </span>
                             )}
                           </td>
-                          <td style={{ padding: '0.65rem 1rem' }}>{(ans.time_taken_ms / 1000).toFixed(1)}s</td>
+                          <td style={{ padding: '0.65rem 1rem' }}>{((ans.time_taken_ms || 0) / 1000).toFixed(1)}s</td>
                           <td style={{ padding: '0.65rem 1rem', fontWeight: '800', color: '#ffda6b' }}>+{ans.points_awarded}</td>
                         </tr>
                       ))
