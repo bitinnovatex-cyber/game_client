@@ -644,7 +644,7 @@ export default function AdminDashboard() {
                   <div style={{ fontWeight: '800', fontSize: '1rem' }}>Admin Email Service</div>
                   <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
                     {emailStatus.configured
-                      ? `Sender configured: ${emailStatus.sender}`
+                      ? `Sender: ${emailStatus.sender || 'Configured'} (${(emailStatus.mode || 'smtp').toUpperCase()})`
                       : 'Email service is not configured in server environment.'}
                   </div>
                 </div>
