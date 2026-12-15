@@ -1228,7 +1228,12 @@ export default function AdminHostLive({ sessionId }) {
             </button>
             <SoundToggle />
             <button
-              onClick={() => { window.location.hash = '#/admin'; }}
+              onClick={() => {
+                if (socketRef.current) {
+                  socketRef.current.emit('host-close-podium', { sessionId });
+                }
+                window.location.hash = '#/admin';
+              }}
               className="btn btn-primary"
               style={{ padding: '0.6rem 1.5rem' }}
             >

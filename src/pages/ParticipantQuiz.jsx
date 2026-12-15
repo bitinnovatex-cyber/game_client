@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import confetti from 'canvas-confetti';
-import { apiFetch, getSocket } from '../api';
+import { API_BASE, apiFetch, getSocket } from '../api';
 import sound from '../soundEngine';
 import SoundToggle from '../components/SoundToggle';
 import { 
@@ -43,21 +43,23 @@ export default function ParticipantQuiz({ initialPin = '' }) {
   const [nickname, setNickname] = useState(localStorage.getItem('skillsift_player_nick') || '');
   const [nicknameError, setNicknameError] = useState('');
 
-  // Try restoring existing joined player from sessionStorage
+  // Restore active quiz session token ONLY if previously created after joining with a PIN
   const [joinedPlayer, setJoinedPlayer] = useState(() => {
     try {
-      const saved = sessionStorage.getItem('skillsift_active_player');
+      const saved = localStorage.getItem('skillsift_active_player');
       return saved ? JSON.parse(saved) : null;
     } catch (e) {
       return null;
     }
   });
 
-  // Game state: 'pin' | 'nickname' | 'lobby' | 'intro' | 'question' | 'answered' | 'result' | 'leaderboard' | 'podium' | 'kicked'
+  // Game state: 'pin' | 'nickname' | 'lobby' | 'intro' | 'question' | 'answered' | 'result' | 'leaderboard' | 'paused' | 'podium' | 'kicked'
   const [gameState, setGameState] = useState(() => {
-    const saved = sessionStorage.getItem('skillsift_active_player');
+    const saved = localStorage.getItem('skillsift_active_player');
     return saved ? 'lobby' : 'pin';
   });
+
+  const [completedPlayer, setCompletedPlayer] = useState(null);
 
   const [currentQuestion, setCurrentQuestion] = useState(null);
   const [timeLeft, setTimeLeft] = useState(0);
@@ -84,11 +86,23 @@ export default function ParticipantQuiz({ initialPin = '' }) {
     activeQuizRef.current = activeQuizInfo;
   }, [activeQuizInfo]);
 
+  const clearActivePlayerStorage = () => {
+    localStorage.removeItem('skillsift_active_player');
+    localStorage.removeItem('skillsift_player_nick');
+    sessionStorage.removeItem('skillsift_active_player');
+    joinedPlayerRef.current = null;
+  };
+
+  useEffect(() => {
+    fetch(`${API_BASE}/api/health`).catch(() => {});
+  }, []);
+
   useEffect(() => {
     joinedPlayerRef.current = joinedPlayer;
     if (joinedPlayer) {
-      sessionStorage.setItem('skillsift_active_player', JSON.stringify(joinedPlayer));
+      localStorage.setItem('skillsift_active_player', JSON.stringify(joinedPlayer));
     } else {
+      localStorage.removeItem('skillsift_active_player');
       sessionStorage.removeItem('skillsift_active_player');
     }
   }, [joinedPlayer]);
@@ -98,7 +112,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
     if (!effectivePin) return;
     if (!joinedPlayer || (joinedPlayer.pin !== effectivePin && joinedPlayer.sessionId !== effectivePin)) {
       if (joinedPlayer) {
-        sessionStorage.removeItem('skillsift_active_player');
+        clearActivePlayerStorage();
         setJoinedPlayer(null);
       }
       setPinInput(effectivePin);
@@ -148,7 +162,37 @@ export default function ParticipantQuiz({ initialPin = '' }) {
     const socket = getSocket();
     socketRef.current = socket;
 
+    const startQuestionTimer = (qData) => {
+      clearLocalTimer();
+      const timeLimit = qData?.timeLimit || 20;
+      const startTime = qData?.qStartTime || Date.now();
+      const endTime = startTime + (timeLimit * 1000);
+
+      localTimerRef.current = setInterval(() => {
+        const remaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
+        setTimeLeft(remaining);
+        if (remaining <= 5 && remaining > 0) {
+          sound.playHurryTick();
+        } else if (remaining > 5) {
+          sound.playTick();
+        }
+        if (remaining <= 0) {
+          clearLocalTimer();
+        }
+      }, 1000);
+    };
+
     const applyJoinState = (res) => {
+      if (res.gameState === 'podium' || res.gameState === 'finished') {
+        clearActivePlayerStorage();
+        setJoinedPlayer(null);
+        setActiveQuizInfo(null);
+        setPinInput('');
+        setGameState('pin');
+        return;
+      }
+
+      setCompletedPlayer(null);
       setJoinedPlayer(res.player);
       setActiveQuizInfo(prev => ({
         ...(prev || {}),
@@ -165,6 +209,8 @@ export default function ParticipantQuiz({ initialPin = '' }) {
         setTimeLeft(res.timeLeft || 0);
         if (res.answered) {
           setGameState('answered');
+        } else if (res.gameState === 'question') {
+          startQuestionTimer({ ...res.currentQuestion, qStartTime: Date.now(), timeLimit: res.timeLeft || res.currentQuestion.timeLimit });
         }
       }
       if (res.resultData) setResultData(res.resultData);
@@ -181,15 +227,17 @@ export default function ParticipantQuiz({ initialPin = '' }) {
           sessionId: saved.sessionId,
           pin: saved.pin,
           nickname: saved.nickname,
-          playerId: saved.id
+          playerId: saved.id,
+          reconnectToken: saved.reconnectToken
         }, (res) => {
           if (res && res.success) {
             console.log('[Socket] Re-attached successfully:', res);
             applyJoinState(res);
           } else {
             console.log('[Socket] Saved session is expired or inactive:', res?.error);
-            sessionStorage.removeItem('skillsift_active_player');
+            clearActivePlayerStorage();
             setJoinedPlayer(null);
+            setActiveQuizInfo(null);
             setGameState('pin');
           }
         });
@@ -292,6 +340,16 @@ export default function ParticipantQuiz({ initialPin = '' }) {
 
     socket.on('game-podium', (data) => {
       clearLocalTimer();
+      // Preserve player display info in memory for the podium view,
+      // while wiping localStorage immediately so any refresh starts clean at PIN entry.
+      if (joinedPlayerRef.current) {
+        setCompletedPlayer({
+          id: joinedPlayerRef.current.id,
+          nickname: joinedPlayerRef.current.nickname
+        });
+      }
+      clearActivePlayerStorage();
+      setJoinedPlayer(null);
       setGameState('podium');
       setPodiumData(data);
       sound.playFanfare();
@@ -305,9 +363,9 @@ export default function ParticipantQuiz({ initialPin = '' }) {
     socket.on('player-kicked', (data) => {
       clearLocalTimer();
       console.log('Kicked from game:', data);
+      clearActivePlayerStorage();
       setGameState('kicked');
       setJoinedPlayer(null);
-      sessionStorage.removeItem('skillsift_active_player');
       sound.playWrong();
     });
 
@@ -315,7 +373,8 @@ export default function ParticipantQuiz({ initialPin = '' }) {
     socket.on('game-ended', () => {
       clearLocalTimer();
       console.log('[Socket] Quiz has concluded by host. Resetting back to Game PIN.');
-      sessionStorage.removeItem('skillsift_active_player');
+      clearActivePlayerStorage();
+      setCompletedPlayer(null);
       setJoinedPlayer(null);
       setActiveQuizInfo(null);
       setPinInput('');
@@ -323,6 +382,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
       setCurrentQuestion(null);
       setResultData(null);
       setLeaderboardData(null);
+      setMyRank(null);
       setPodiumData(null);
       setGameState('pin');
       if (window.location.pathname !== '/' || window.location.search) {
@@ -341,6 +401,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
       socket.off('question-result');
       socket.off('player-question-result');
       socket.off('show-leaderboard');
+      socket.off('game-paused');
       socket.off('game-podium');
       socket.off('player-kicked');
       socket.off('game-ended');
@@ -368,7 +429,8 @@ export default function ParticipantQuiz({ initialPin = '' }) {
       sessionId: targetSessionId,
       pin: targetPin,
       nickname: cleanNick,
-      playerId: joinedPlayerRef.current?.id
+      playerId: joinedPlayerRef.current?.id,
+      reconnectToken: joinedPlayerRef.current?.reconnectToken
     }, (res) => {
       if (res && res.success) {
         setJoinedPlayer(res.player);
@@ -443,10 +505,10 @@ export default function ParticipantQuiz({ initialPin = '' }) {
 
           <button
             onClick={() => {
+              clearActivePlayerStorage();
               setGameState('pin');
               setJoinedPlayer(null);
               setActiveQuizInfo(null);
-              sessionStorage.removeItem('skillsift_active_player');
             }}
             className="btn btn-primary"
             style={{ width: '100%', padding: '0.9rem' }}
@@ -461,7 +523,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
   // ==========================================
   // RENDER: 1. ENTER GAME PIN (INITIAL SCREEN)
   // ==========================================
-  if (!joinedPlayer && (gameState === 'pin' || !activeQuizInfo)) {
+  if (!joinedPlayer && gameState !== 'podium' && gameState !== 'finished' && (gameState === 'pin' || !activeQuizInfo)) {
     return (
       <div className="app-container" style={{ justifyContent: 'space-between' }}>
         <header className="navbar">
@@ -1054,14 +1116,16 @@ export default function ParticipantQuiz({ initialPin = '' }) {
   }
 
   // ==========================================
-  // RENDER: 9. FINAL PODIUM / GAME OVER (NO NEXT BUTTON!)
+  // RENDER: 9. FINAL PODIUM / GAME OVER
   // ==========================================
   if (gameState === 'podium' || gameState === 'finished') {
-    const myRank = podiumData?.podium?.findIndex(p => p.id === joinedPlayer?.id);
-    const placedOnPodium = myRank !== -1 && myRank !== undefined;
+    const activeId = completedPlayer?.id || joinedPlayer?.id;
+    const displayNick = completedPlayer?.nickname || joinedPlayer?.nickname || nickname;
+    const podiumPlace = podiumData?.podium?.findIndex(p => p.id === activeId);
+    const placedOnPodium = podiumPlace !== -1 && podiumPlace !== undefined;
 
     return (
-      <div className="app-container" style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '2rem' }}>
+      <div className="app-container" style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '1.5rem' }}>
         <div className="animate-pop" style={{ maxWidth: '520px', width: '100%' }}>
           <div style={{
             width: '90px', height: '90px', borderRadius: '50%', background: '#ffd700',
@@ -1078,21 +1142,38 @@ export default function ParticipantQuiz({ initialPin = '' }) {
             {podiumData?.quizTitle || 'Live Quiz'}
           </p>
 
-          <div className="glass-panel" style={{ padding: '2rem', marginBottom: '2rem' }}>
+          <div className="glass-panel modal-panel" style={{ marginBottom: '1.75rem' }}>
             <div style={{ fontSize: '1.1rem', fontWeight: '700', color: '#ffda6b', marginBottom: '0.5rem' }}>
-              {joinedPlayer?.nickname}
+              {displayNick}
             </div>
-            <div style={{ fontSize: '1.8rem', fontWeight: '900', marginBottom: '1rem' }}>
-              {placedOnPodium ? `Place #${myRank + 1} on the Podium!` : 'Great participation!'}
+            <div style={{ fontSize: 'clamp(1.35rem, 4.5vw, 1.8rem)', fontWeight: '900', marginBottom: '1rem' }}>
+              {placedOnPodium ? `Place #${podiumPlace + 1} on the Podium!` : 'Great participation!'}
             </div>
             <div style={{ fontSize: '0.95rem', color: 'var(--text-muted)' }}>
               Out of {podiumData?.totalPlayers || 1} total players
             </div>
           </div>
 
-          <div style={{ color: 'var(--text-muted)', fontSize: '0.95rem', fontStyle: 'italic' }}>
-            Waiting for host to conclude the session...
-          </div>
+          <button
+            onClick={() => {
+              clearActivePlayerStorage();
+              setCompletedPlayer(null);
+              setJoinedPlayer(null);
+              setActiveQuizInfo(null);
+              setPinInput('');
+              setPinError('');
+              setPodiumData(null);
+              setMyRank(null);
+              setGameState('pin');
+              if (window.location.pathname !== '/' || window.location.search) {
+                window.history.replaceState({}, '', '/');
+              }
+            }}
+            className="btn btn-primary"
+            style={{ width: '100%', padding: '0.9rem' }}
+          >
+            Join Another Quiz
+          </button>
         </div>
       </div>
     );
@@ -1111,8 +1192,9 @@ export default function ParticipantQuiz({ initialPin = '' }) {
         </p>
         <button 
           onClick={() => {
-            sessionStorage.removeItem('skillsift_active_player');
+            clearActivePlayerStorage();
             setJoinedPlayer(null);
+            setActiveQuizInfo(null);
             setGameState('pin');
           }}
           className="btn btn-secondary"
