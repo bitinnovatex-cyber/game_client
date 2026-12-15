@@ -226,19 +226,29 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 1rem 2rem;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.9rem 1.5rem;
   background: rgba(19, 3, 56, 0.6);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
+.navbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
 .brand-logo {
-  font-size: 1.8rem;
+  font-size: 1.65rem;
   font-weight: 900;
   letter-spacing: -0.5px;
   color: #fff;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
   text-decoration: none;
 }
@@ -252,6 +262,11 @@ body {
 }
 
 /* Slide Studio (PowerPoint style) */
+.studio-app {
+  height: 100vh;
+  overflow: hidden;
+}
+
 .slide-studio-container {
   display: flex;
   flex: 1;
@@ -261,12 +276,19 @@ body {
 
 .slide-sidebar {
   width: 240px;
+  flex-shrink: 0;
   background: rgba(15, 3, 44, 0.9);
   border-right: 1px solid var(--card-border);
   display: flex;
   flex-direction: column;
   overflow-y: auto;
   padding: 1rem;
+  gap: 0.75rem;
+}
+
+.slide-sidebar-list {
+  display: flex;
+  flex-direction: column;
   gap: 0.75rem;
 }
 
@@ -305,6 +327,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
   background: rgba(0, 0, 0, 0.25);
   padding: 0.75rem 1.25rem;
   border-radius: 12px;
@@ -337,6 +361,16 @@ body {
   grid-template-columns: 1fr 1fr;
   gap: 1rem;
   flex: 1;
+}
+
+.participant-answers-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  flex: 1;
+  max-width: 900px;
+  width: 100%;
+  margin: 0 auto;
 }
 
 .answer-card {
@@ -424,10 +458,14 @@ body {
   gap: 1.5rem;
   margin-top: 2rem;
   height: 360px;
+  width: 100%;
+  max-width: 640px;
 }
 
 .podium-step {
-  width: 180px;
+  flex: 1;
+  max-width: 180px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -523,4 +561,200 @@ option {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+}
+
+/* Responsive Layout Helpers */
+.dashboard-main {
+  flex: 1;
+  padding: 2rem;
+  max-width: 1200px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.responsive-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 12px;
+  border: 1px solid var(--card-border);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.responsive-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+.responsive-grid-2-1 {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 1rem;
+}
+
+.host-lobby-presentation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 3rem;
+  padding: 1.5rem 2rem;
+  max-width: 1200px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.host-pin-box {
+  display: inline-block;
+  background: #ffffff;
+  color: #130338;
+  font-size: clamp(2.4rem, 9vw, 4.5rem);
+  font-weight: 900;
+  padding: 0.75rem 3rem;
+  border-radius: 20px;
+  box-shadow: var(--shadow-lg), 0 0 35px rgba(255, 255, 255, 0.35);
+  letter-spacing: 6px;
+  max-width: 100%;
+}
+
+.host-main-pad {
+  flex: 1;
+  padding: 1rem 2.5rem 2rem;
+  display: flex;
+}
+
+.modal-panel {
+  padding: 2rem;
+}
+
+@media (max-width: 768px) {
+  .navbar {
+    padding: 0.75rem 1rem;
+  }
+
+  .brand-logo {
+    font-size: 1.35rem;
+  }
+
+  .dashboard-main {
+    padding: 1rem;
+  }
+
+  .studio-app {
+    height: auto;
+    min-height: 100vh;
+    overflow-y: auto;
+  }
+
+  .slide-studio-container {
+    flex-direction: column;
+    height: auto;
+    overflow: visible;
+  }
+
+  .slide-sidebar {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--card-border);
+    padding: 0.75rem 1rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .slide-sidebar-list {
+    flex-direction: row;
+    align-items: stretch;
+  }
+
+  .slide-thumb {
+    min-width: 175px;
+    flex-shrink: 0;
+  }
+
+  .slide-editor-main {
+    padding: 1rem;
+    overflow-y: visible;
+  }
+
+  .question-textarea {
+    font-size: 1.15rem;
+  }
+
+  .host-lobby-presentation {
+    gap: 1.5rem;
+    padding: 1rem;
+  }
+
+  .host-main-pad {
+    padding: 0.75rem 1rem 1.5rem;
+  }
+
+  .stat-bar-container {
+    height: 190px;
+    padding: 0.5rem;
+    gap: 0.65rem;
+  }
+
+  .modal-panel {
+    padding: 1.25rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .btn {
+    padding: 0.6rem 1rem;
+    font-size: 0.92rem;
+  }
+
+  .answers-grid,
+  .participant-answers-grid,
+  .responsive-grid-2,
+  .responsive-grid-2-1 {
+    grid-template-columns: 1fr;
+  }
+
+  .participant-answer-btn {
+    min-height: 76px;
+    padding: 1rem 1.25rem !important;
+    font-size: 1.1rem;
+    flex-direction: row !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
+    gap: 0.9rem !important;
+  }
+
+  .answer-card {
+    padding: 0.85rem 1rem;
+    gap: 0.65rem;
+  }
+
+  .answer-input {
+    font-size: 1rem;
+    padding: 0.6rem 0.75rem;
+    min-width: 0;
+  }
+
+  .host-pin-box {
+    padding: 0.6rem 1.5rem;
+    letter-spacing: 4px;
+  }
+
+  .podium-container {
+    gap: 0.55rem;
+    height: 270px;
+    margin-top: 1rem;
+  }
+
+  .podium-step-1 {
+    height: 240px;
+  }
+
+  .podium-step-2 {
+    height: 185px;
+  }
+
+  .podium-step-3 {
+    height: 145px;
+  }
 }

@@ -57,8 +57,8 @@ export default function AdminSignup() {
         <SoundToggle />
       </header>
 
-      <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
-        <div className="glass-panel animate-pop" style={{ maxWidth: '440px', width: '100%', padding: '2.5rem 2rem' }}>
+      <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.25rem' }}>
+        <div className="glass-panel animate-pop modal-panel" style={{ maxWidth: '440px', width: '100%' }}>
           {success ? (
             <div style={{ textAlign: 'center' }}>
               <div style={{

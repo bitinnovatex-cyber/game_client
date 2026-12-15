@@ -47,8 +47,8 @@ export default function AdminLogin() {
         <SoundToggle />
       </header>
 
-      <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
-        <div className="glass-panel animate-pop" style={{ maxWidth: '420px', width: '100%', padding: '2.5rem 2rem' }}>
+      <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.25rem' }}>
+        <div className="glass-panel animate-pop modal-panel" style={{ maxWidth: '420px', width: '100%' }}>
           <div style={{
             width: '64px', height: '64px', borderRadius: '50%', background: 'linear-gradient(135deg, #1368ce, #46178f)',
             display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.25rem',

@@ -458,7 +458,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
             <span>PS SkillSift</span>
             <span className="brand-badge">Live</span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div className="navbar-actions">
             <SoundToggle />
             <a href="#/login" style={{ color: 'var(--text-muted)', fontSize: '0.9rem', textDecoration: 'none', fontWeight: '600' }}>
               Host Login
@@ -466,8 +466,8 @@ export default function ParticipantQuiz({ initialPin = '' }) {
           </div>
         </header>
 
-        <main style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '2rem', textAlign: 'center' }}>
-          <div className="glass-panel animate-pop" style={{ maxWidth: '440px', width: '100%', padding: '3rem 2rem' }}>
+        <main style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '1.25rem', textAlign: 'center' }}>
+          <div className="glass-panel animate-pop modal-panel" style={{ maxWidth: '440px', width: '100%' }}>
             <div style={{
               width: '72px', height: '72px', borderRadius: '50%',
               background: 'linear-gradient(135deg, #1368ce, #46178f)',
@@ -554,7 +554,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
             <span>PS SkillSift</span>
             <span className="brand-badge">PIN: {activeQuizInfo.pin}</span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <div className="navbar-actions">
             <SoundToggle />
             <button
               onClick={() => {
@@ -568,8 +568,8 @@ export default function ParticipantQuiz({ initialPin = '' }) {
           </div>
         </header>
 
-        <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
-          <div className="glass-panel animate-pop" style={{ maxWidth: '440px', width: '100%', padding: '2.5rem 2rem', textAlign: 'center' }}>
+        <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.25rem' }}>
+          <div className="glass-panel animate-pop modal-panel" style={{ maxWidth: '440px', width: '100%', textAlign: 'center' }}>
             <div style={{ display: 'inline-flex', padding: '0.5rem 1rem', background: 'rgba(255,255,255,0.1)', borderRadius: '20px', marginBottom: '1.25rem' }}>
               <span style={{ fontSize: '0.9rem', fontWeight: '700', color: '#ffda6b' }}>
                 🎯 {activeQuizInfo.quizTitle || 'Live Quiz'}
@@ -628,14 +628,14 @@ export default function ParticipantQuiz({ initialPin = '' }) {
             <span>PS SkillSift</span>
             <span className="brand-badge">Lobby</span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <span style={{ fontWeight: '700', color: '#ffda6b' }}>👤 {joinedPlayer?.nickname}</span>
+          <div className="navbar-actions">
+            <span style={{ fontWeight: '700', color: '#ffda6b', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>👤 {joinedPlayer?.nickname}</span>
             <SoundToggle />
           </div>
         </header>
 
-        <main style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '2rem', textAlign: 'center' }}>
-          <div className="glass-panel animate-pop" style={{ maxWidth: '500px', width: '100%', padding: '2.5rem 2rem' }}>
+        <main style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '1.25rem', textAlign: 'center' }}>
+          <div className="glass-panel animate-pop modal-panel" style={{ maxWidth: '500px', width: '100%' }}>
             <div style={{
               width: '80px', height: '80px', borderRadius: '50%', background: '#26890c',
               display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.25rem',
@@ -684,7 +684,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
           <div style={{ fontSize: '1.25rem', fontWeight: '800', color: '#ffda6b', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '1rem' }}>
             Question {currentQuestion ? currentQuestion.questionIndex + 1 : 1} of {currentQuestion ? currentQuestion.totalQuestions : ''}
           </div>
-          <h1 style={{ fontSize: '2.8rem', fontWeight: '900', marginBottom: '1.5rem' }}>
+          <h1 style={{ fontSize: 'clamp(1.85rem, 7vw, 2.8rem)', fontWeight: '900', marginBottom: '1.5rem' }}>
             Get Ready!
           </h1>
           <div style={{
@@ -709,34 +709,36 @@ export default function ParticipantQuiz({ initialPin = '' }) {
     return (
       <div className="app-container">
         {/* Top Header */}
-        <header className="navbar" style={{ padding: '0.75rem 1.5rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <span style={{ fontWeight: '800', fontSize: '1.1rem' }}>Q{(currentQuestion?.questionIndex || 0) + 1}</span>
-            <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>/ {currentQuestion?.totalQuestions || ''}</span>
+        <header className="navbar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <span style={{ fontWeight: '800', fontSize: '1.05rem' }}>Q{(currentQuestion?.questionIndex || 0) + 1}</span>
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>/ {currentQuestion?.totalQuestions || ''}</span>
           </div>
 
           {/* Central Timer Ring */}
           <div style={{
             background: timeLeft <= 5 ? '#e21b3c' : 'rgba(255,255,255,0.18)',
-            padding: '0.4rem 1.1rem', borderRadius: '25px', display: 'flex',
-            alignItems: 'center', gap: '0.5rem', fontWeight: '900', fontSize: '1.2rem',
+            padding: '0.35rem 0.95rem', borderRadius: '25px', display: 'flex',
+            alignItems: 'center', gap: '0.4rem', fontWeight: '900', fontSize: '1.1rem',
             border: timeLeft <= 5 ? '2px solid #ffffff' : '1px solid rgba(255,255,255,0.3)',
             transition: 'all 0.2s'
           }}>
-            <TimerIcon size={18} />
+            <TimerIcon size={17} />
             <span>{timeLeft}s</span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <span style={{ fontWeight: '700', color: '#ffda6b' }}>{joinedPlayer?.nickname}</span>
+          <div className="navbar-actions">
+            <span style={{ fontWeight: '700', color: '#ffda6b', maxWidth: '110px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.9rem' }}>
+              {joinedPlayer?.nickname}
+            </span>
             <SoundToggle />
           </div>
         </header>
 
         {/* Question Prompt */}
-        <div style={{ padding: '1rem 1.5rem', textAlign: 'center' }}>
-          <div className="glass-panel" style={{ padding: '1.25rem', maxWidth: '850px', margin: '0 auto' }}>
-            <h2 style={{ fontSize: '1.45rem', fontWeight: '800', lineHeight: '1.4' }}>
+        <div style={{ padding: '0.75rem 1rem', textAlign: 'center' }}>
+          <div className="glass-panel" style={{ padding: '1rem 1.25rem', maxWidth: '850px', margin: '0 auto' }}>
+            <h2 style={{ fontSize: 'clamp(1.1rem, 3.8vw, 1.45rem)', fontWeight: '800', lineHeight: '1.4' }}>
               {currentQuestion?.questionText || 'Look at the main screen for the question!'}
             </h2>
             {currentQuestion?.mediaUrl && (
@@ -753,16 +755,8 @@ export default function ParticipantQuiz({ initialPin = '' }) {
         </div>
 
         {/* Answer Buttons Grid */}
-        <main style={{ flex: 1, padding: '1rem 1.5rem 1.5rem', display: 'flex', flexDirection: 'column' }}>
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: isTwoChoice ? '1fr 1fr' : '1fr 1fr',
-            gap: '1rem',
-            flex: 1,
-            maxWidth: '900px',
-            width: '100%',
-            margin: '0 auto'
-          }}>
+        <main style={{ flex: 1, padding: '0.5rem 1rem 1.25rem', display: 'flex', flexDirection: 'column' }}>
+          <div className="participant-answers-grid">
             {options.map((opt, idx) => {
               const shapeObj = SHAPES[opt.color_index !== undefined ? opt.color_index : idx % 4];
               const ShapeIcon = shapeObj.icon;
@@ -786,8 +780,8 @@ export default function ParticipantQuiz({ initialPin = '' }) {
                     position: 'relative'
                   }}
                 >
-                  <ShapeIcon size={44} color="#ffffff" />
-                  <span style={{ fontSize: '1.25rem', fontWeight: '800', color: '#ffffff', textAlign: 'center' }}>
+                  <ShapeIcon size={36} color="#ffffff" style={{ flexShrink: 0 }} />
+                  <span style={{ fontSize: 'clamp(1rem, 3.5vw, 1.25rem)', fontWeight: '800', color: '#ffffff', wordBreak: 'break-word' }}>
                     {opt.option_text}
                   </span>
                 </button>
@@ -1003,7 +997,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
             <Trophy size={50} />
           </div>
 
-          <h1 style={{ fontSize: '2.5rem', fontWeight: '900', marginBottom: '0.5rem' }}>
+          <h1 style={{ fontSize: 'clamp(1.85rem, 6vw, 2.5rem)', fontWeight: '900', marginBottom: '0.5rem' }}>
             {placedOnPodium ? 'Podium Finish! 🏆' : 'Quiz Complete! 🌟'}
           </h1>
           <p style={{ color: 'var(--text-muted)', fontSize: '1.1rem', marginBottom: '2rem' }}>

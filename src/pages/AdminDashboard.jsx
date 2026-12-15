@@ -263,16 +263,19 @@ export default function AdminDashboard() {
           <span className="brand-badge">{isSuperAdmin ? 'Super Admin' : 'Admin Hub'}</span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+        <div className="navbar-actions">
           <div style={{
             background: isSuperAdmin ? 'linear-gradient(135deg, rgba(255,215,0,0.25), rgba(216,158,0,0.15))' : 'rgba(255,255,255,0.12)',
             border: isSuperAdmin ? '1px solid rgba(255,215,0,0.4)' : '1px solid rgba(255,255,255,0.15)',
             padding: '0.4rem 0.9rem',
             borderRadius: '20px', fontSize: '0.85rem', fontWeight: '800', color: isSuperAdmin ? '#ffd700' : '#ffda6b',
-            display: 'flex', alignItems: 'center', gap: '0.4rem'
+            display: 'flex', alignItems: 'center', gap: '0.4rem',
+            maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
           }}>
-            {isSuperAdmin ? <ShieldCheck size={16} /> : <Shield size={16} />}
-            {isSuperAdmin ? '👑 Super Admin' : (currentUser?.email ? `👤 ${currentUser.email}` : '👤 Admin')}
+            {isSuperAdmin ? <ShieldCheck size={16} style={{ flexShrink: 0 }} /> : <Shield size={16} style={{ flexShrink: 0 }} />}
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {isSuperAdmin ? '👑 Super Admin' : (currentUser?.email ? `👤 ${currentUser.email}` : '👤 Admin')}
+            </span>
           </div>
 
           <SoundToggle />
@@ -289,7 +292,7 @@ export default function AdminDashboard() {
       </header>
 
       {/* Main Container */}
-      <main style={{ flex: 1, padding: '2rem', maxWidth: '1200px', width: '100%', margin: '0 auto' }}>
+      <main className="dashboard-main">
         {/* Navigation Tabs */}
         <div style={{ display: 'flex', gap: '1rem', borderBottom: '1px solid var(--card-border)', paddingBottom: '1rem', marginBottom: '2rem', flexWrap: 'wrap', alignItems: 'center' }}>
           {isSuperAdmin && (
@@ -374,8 +377,8 @@ export default function AdminDashboard() {
                 </p>
               </div>
             ) : (
-              <div style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--card-border)', background: 'rgba(255,255,255,0.03)' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.92rem' }}>
+              <div className="responsive-table-wrap">
+                <table style={{ width: '100%', minWidth: '580px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.92rem' }}>
                   <thead style={{ background: 'rgba(255,255,255,0.08)' }}>
                     <tr>
                       <th style={{ padding: '1rem 1.25rem' }}>Admin Email</th>
@@ -499,7 +502,7 @@ export default function AdminDashboard() {
                 )}
               </div>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '1.5rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: '1.25rem' }}>
                 {safeQuizzes.map((quiz) => (
                   <div key={quiz.id} className="glass-panel animate-pop" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                     <div>
@@ -705,7 +708,7 @@ export default function AdminDashboard() {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '1rem' }}>
+              <div className="responsive-grid-2-1">
                 <div>
                   <label style={{ display: 'block', fontSize: '0.88rem', fontWeight: '700', marginBottom: '0.4rem', color: 'var(--text-muted)' }}>
                     Subject
@@ -767,11 +770,11 @@ export default function AdminDashboard() {
       {selectedReport && (
         <div style={{
           position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(8px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '2rem'
+          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '0.75rem'
         }}>
-          <div className="glass-panel animate-pop" style={{
-            maxWidth: '1000px', width: '100%', maxHeight: '90vh', background: '#1c0842',
-            display: 'flex', flexDirection: 'column', padding: '2rem', overflow: 'hidden'
+          <div className="glass-panel animate-pop modal-panel" style={{
+            maxWidth: '1000px', width: '100%', maxHeight: '92vh', background: '#1c0842',
+            display: 'flex', flexDirection: 'column', overflow: 'hidden'
           }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '1rem' }}>
               <div>
@@ -823,8 +826,8 @@ export default function AdminDashboard() {
               <h4 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.75rem', color: '#ffda6b' }}>
                 Student Leaderboard
               </h4>
-              <div style={{ marginBottom: '2rem', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--card-border)' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+              <div className="responsive-table-wrap" style={{ marginBottom: '2rem', borderRadius: '8px' }}>
+                <table style={{ width: '100%', minWidth: '480px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
                   <thead style={{ background: 'rgba(255,255,255,0.1)' }}>
                     <tr>
                       <th style={{ padding: '0.75rem 1rem' }}>Rank</th>
@@ -850,8 +853,8 @@ export default function AdminDashboard() {
               <h4 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.75rem', color: '#ffda6b' }}>
                 Student Answers & Choices Detail
               </h4>
-              <div style={{ borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--card-border)' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+              <div className="responsive-table-wrap" style={{ borderRadius: '8px' }}>
+                <table style={{ width: '100%', minWidth: '640px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                   <thead style={{ background: 'rgba(255,255,255,0.1)' }}>
                     <tr>
                       <th style={{ padding: '0.75rem 1rem' }}>Student</th>

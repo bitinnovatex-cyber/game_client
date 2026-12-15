@@ -304,10 +304,10 @@ export default function SlideStudio({ quizId }) {
   }
 
   return (
-    <div className="app-container" style={{ height: '100vh', overflow: 'hidden' }}>
+    <div className="app-container studio-app">
       {/* Top Studio Header */}
-      <header className="navbar" style={{ padding: '0.6rem 1.5rem', background: '#11022e' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+      <header className="navbar" style={{ background: '#11022e' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', flex: 1, minWidth: '220px' }}>
           <a href="#/admin" className="btn btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}>
             <ArrowLeft size={16} /> Dashboard
           </a>
@@ -322,17 +322,17 @@ export default function SlideStudio({ quizId }) {
               border: 'none',
               borderBottom: '2px solid rgba(255,255,255,0.3)',
               color: '#fff',
-              fontSize: '1.25rem',
+              fontSize: 'clamp(1rem, 3.5vw, 1.25rem)',
               fontWeight: '800',
               padding: '0.2rem 0.5rem',
               outline: 'none',
-              width: '320px',
-              maxWidth: '100%'
+              width: 'min(320px, 100%)',
+              flex: '1 1 180px'
             }}
           />
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+        <div className="navbar-actions">
           {saveSuccess && (
             <span style={{ color: '#44ff88', fontWeight: '700', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
               <CheckCircle size={16} /> Saved!
@@ -380,7 +380,7 @@ export default function SlideStudio({ quizId }) {
             Slides ({slides.length})
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <div className="slide-sidebar-list">
             {slides.map((s, idx) => (
               <div
                 key={idx}
@@ -551,7 +551,7 @@ export default function SlideStudio({ quizId }) {
           </div>
 
           {/* 4 or 2 Colored Answers Grid */}
-          <div className="answers-grid" style={{ gridTemplateColumns: currentSlide.type === 'quiz_2' ? '1fr 1fr' : '1fr 1fr' }}>
+          <div className="answers-grid">
             {(currentSlide.options || []).map((opt, idx) => {
               const shapeObj = SHAPES[opt.color_index !== undefined ? opt.color_index : idx % 4];
               const ShapeIcon = shapeObj.icon;
@@ -608,7 +608,7 @@ export default function SlideStudio({ quizId }) {
           position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(8px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem'
         }}>
-          <div className="glass-panel animate-pop" style={{ maxWidth: '520px', width: '100%', padding: '2rem', background: '#1c0842' }}>
+          <div className="glass-panel animate-pop modal-panel" style={{ maxWidth: '520px', width: '100%', background: '#1c0842', maxHeight: '90vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <Sparkles size={22} color="#ffda6b" />
@@ -648,7 +648,7 @@ export default function SlideStudio({ quizId }) {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div className="responsive-grid-2">
                 <div>
                   <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', marginBottom: '0.4rem', color: 'var(--text-muted)' }}>
                     Number of Slides

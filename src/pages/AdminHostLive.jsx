@@ -484,13 +484,13 @@ export default function AdminHostLive({ sessionId }) {
   if (gameState === 'lobby') {
     return (
       <div className="app-container" style={{ justifyContent: 'space-between' }}>
-        <header className="navbar" style={{ padding: '1rem 2.5rem' }}>
+        <header className="navbar">
           <div>
-            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: '800' }}>Hosting Quiz</div>
-            <h2 style={{ fontSize: '1.6rem', fontWeight: '900' }}>{session.title}</h2>
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: '800' }}>Hosting Quiz</div>
+            <h2 style={{ fontSize: 'clamp(1.15rem, 3.5vw, 1.6rem)', fontWeight: '900' }}>{session.title}</h2>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div className="navbar-actions">
             <button
               onClick={handleCopyLink}
               className="btn btn-secondary"
@@ -515,20 +515,10 @@ export default function AdminHostLive({ sessionId }) {
         </header>
 
         {/* Projector-Optimized Dual Presentation: QR Code + Big Game PIN */}
-        <div style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '3.5rem',
-          padding: '1.5rem 2rem',
-          maxWidth: '1200px',
-          margin: '0 auto',
-          width: '100%'
-        }}>
+        <div className="host-lobby-presentation">
           {/* QR Code Presentation Box */}
           <div className="glass-panel animate-pop" style={{
-            padding: '1.5rem',
+            padding: '1.25rem',
             textAlign: 'center',
             display: 'flex',
             flexDirection: 'column',
@@ -536,7 +526,8 @@ export default function AdminHostLive({ sessionId }) {
             background: 'rgba(255,255,255,0.08)',
             border: '2px solid rgba(255,255,255,0.2)',
             boxShadow: '0 12px 40px rgba(0,0,0,0.4)',
-            borderRadius: '24px'
+            borderRadius: '24px',
+            maxWidth: '100%'
           }}>
             <div style={{ fontSize: '1rem', fontWeight: '800', color: '#ffda6b', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <QrCode size={22} />
@@ -554,11 +545,11 @@ export default function AdminHostLive({ sessionId }) {
                 <img
                   src={qrCodeUrl}
                   alt="Scan to join quiz"
-                  style={{ width: '220px', height: '220px', display: 'block', borderRadius: '8px' }}
+                  style={{ width: 'min(220px, 55vw)', height: 'auto', display: 'block', borderRadius: '8px' }}
                 />
               </div>
             ) : (
-              <div style={{ width: '220px', height: '220px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+              <div style={{ width: '200px', height: '200px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
                 Generating QR...
               </div>
             )}
@@ -569,22 +560,12 @@ export default function AdminHostLive({ sessionId }) {
           </div>
 
           {/* Big PIN & Direct Link Details */}
-          <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: '320px' }}>
-            <div style={{ fontSize: '1.15rem', fontWeight: '700', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
+          <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%', maxWidth: '420px' }}>
+            <div style={{ fontSize: '1.05rem', fontWeight: '700', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
               Or join on your browser with Game PIN:
             </div>
 
-            <div className="animate-pop" style={{
-              display: 'inline-block',
-              background: '#ffffff',
-              color: '#130338',
-              fontSize: '4.5rem',
-              fontWeight: '900',
-              padding: '0.75rem 3.5rem',
-              borderRadius: '20px',
-              boxShadow: 'var(--shadow-lg), 0 0 35px rgba(255,255,255,0.35)',
-              letterSpacing: '6px'
-            }}>
+            <div className="animate-pop host-pin-box">
               {session.pin}
             </div>
 
@@ -608,7 +589,7 @@ export default function AdminHostLive({ sessionId }) {
         </div>
 
         {/* Joined Players Grid with Kick Controls - Optimized for up to 1000 players */}
-        <main style={{ flex: 1, padding: '1rem 3rem', overflowY: 'auto' }}>
+        <main style={{ flex: 1, padding: '1rem 1.25rem', overflowY: 'auto' }}>
           {players.length === 0 ? (
             <div style={{ textAlign: 'center', color: 'rgba(255,255,255,0.5)', fontSize: '1.2rem', marginTop: '1.5rem' }}>
               Waiting for participants to scan QR code or enter PIN...
@@ -684,7 +665,7 @@ export default function AdminHostLive({ sessionId }) {
 
         {/* Footer with Start Quiz Button */}
         <footer style={{
-          padding: '1.5rem 3rem',
+          padding: '1rem 1.5rem',
           display: 'flex',
           justifyContent: 'flex-end',
           background: 'rgba(0,0,0,0.3)',
@@ -695,8 +676,8 @@ export default function AdminHostLive({ sessionId }) {
             disabled={players.length === 0}
             className="btn btn-primary"
             style={{
-              fontSize: '1.4rem',
-              padding: '1rem 3rem',
+              fontSize: 'clamp(1.05rem, 3.5vw, 1.4rem)',
+              padding: '0.85rem 2rem',
               opacity: players.length === 0 ? 0.6 : 1
             }}
           >
@@ -715,12 +696,12 @@ export default function AdminHostLive({ sessionId }) {
   // ==========================================
   if (gameState === 'intro') {
     return (
-      <div className="app-container" style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
+      <div className="app-container" style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '1.5rem' }}>
         <div className="animate-pop">
-          <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#ffda6b', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '1rem' }}>
+          <div style={{ fontSize: 'clamp(1rem, 3vw, 1.4rem)', fontWeight: '800', color: '#ffda6b', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '1rem' }}>
             Question {currentQuestion?.questionIndex + 1} of {currentQuestion?.totalQuestions}
           </div>
-          <h1 style={{ fontSize: '3.5rem', fontWeight: '900', maxWidth: '850px', lineHeight: '1.3' }}>
+          <h1 style={{ fontSize: 'clamp(1.75rem, 6vw, 3.5rem)', fontWeight: '900', maxWidth: '850px', lineHeight: '1.3' }}>
             {currentQuestion?.questionText}
           </h1>
         </div>
@@ -740,14 +721,14 @@ export default function AdminHostLive({ sessionId }) {
     return (
       <div className="app-container">
         {/* Top Bar with Late-Join QR Access */}
-        <header className="navbar" style={{ padding: '0.75rem 2.5rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <span style={{ fontSize: '1.2rem', fontWeight: '900' }}>
+        <header className="navbar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <span style={{ fontSize: '1.15rem', fontWeight: '900' }}>
               Q{currentQuestion.questionIndex + 1} / {currentQuestion.totalQuestions}
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div className="navbar-actions">
             <button
               onClick={() => setShowQrModal(true)}
               className="btn btn-secondary"
@@ -777,9 +758,9 @@ export default function AdminHostLive({ sessionId }) {
         </header>
 
         {/* Question Prompt */}
-        <div style={{ padding: '1.5rem 2rem 1rem', textAlign: 'center' }}>
-          <div className="glass-panel" style={{ padding: '1.75rem 2rem', maxWidth: '1000px', margin: '0 auto' }}>
-            <h1 style={{ fontSize: '2rem', fontWeight: '900', lineHeight: '1.35' }}>
+        <div style={{ padding: '1rem 1rem 0.5rem', textAlign: 'center' }}>
+          <div className="glass-panel modal-panel" style={{ maxWidth: '1000px', margin: '0 auto' }}>
+            <h1 style={{ fontSize: 'clamp(1.25rem, 4vw, 2rem)', fontWeight: '900', lineHeight: '1.35' }}>
               {currentQuestion.questionText}
             </h1>
             {currentQuestion.mediaUrl && (
@@ -815,15 +796,8 @@ export default function AdminHostLive({ sessionId }) {
         </div>
 
         {/* 4 Colored Options Cards Display */}
-        <main style={{ flex: 1, padding: '1rem 2.5rem 2rem', display: 'flex' }}>
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: isTwoChoice ? '1fr 1fr' : '1fr 1fr',
-            gap: '1.25rem',
-            flex: 1,
-            maxWidth: '1100px',
-            margin: '0 auto'
-          }}>
+        <main className="host-main-pad">
+          <div className="answers-grid" style={{ maxWidth: '1100px', margin: '0 auto' }}>
             {options.map((opt, idx) => {
               const shapeObj = SHAPES[opt.color_index !== undefined ? opt.color_index : idx % 4];
               const ShapeIcon = shapeObj.icon;
@@ -833,8 +807,8 @@ export default function AdminHostLive({ sessionId }) {
                   key={opt.id}
                   className={`answer-card ${shapeObj.color}`}
                   style={{
-                    padding: '1.5rem 2rem',
-                    fontSize: '1.4rem',
+                    padding: '1.25rem 1.5rem',
+                    fontSize: 'clamp(1rem, 3.2vw, 1.4rem)',
                     fontWeight: '800',
                     cursor: 'default'
                   }}
@@ -866,12 +840,12 @@ export default function AdminHostLive({ sessionId }) {
 
     return (
       <div className="app-container">
-        <header className="navbar" style={{ padding: '0.75rem 2.5rem' }}>
-          <div style={{ fontSize: '1.2rem', fontWeight: '900' }}>
+        <header className="navbar">
+          <div style={{ fontSize: '1.15rem', fontWeight: '900' }}>
             Question {resultData.questionIndex + 1} Results
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div className="navbar-actions">
             <button
               onClick={() => setShowPlayerModal(true)}
               className="btn btn-secondary"
@@ -887,14 +861,14 @@ export default function AdminHostLive({ sessionId }) {
           </div>
         </header>
 
-        <div style={{ padding: '1rem 2rem', textAlign: 'center' }}>
-          <h2 style={{ fontSize: '1.6rem', fontWeight: '800', maxWidth: '850px', margin: '0 auto' }}>
+        <div style={{ padding: '1rem', textAlign: 'center' }}>
+          <h2 style={{ fontSize: 'clamp(1.2rem, 3.8vw, 1.6rem)', fontWeight: '800', maxWidth: '850px', margin: '0 auto' }}>
             {resultData.questionText}
           </h2>
         </div>
 
         {/* Answer Distribution Bar Chart */}
-        <main style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '1rem 3rem' }}>
+        <main style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '1rem' }}>
           <div className="stat-bar-container" style={{ maxWidth: '850px', width: '100%', margin: '0 auto' }}>
             {stats.map((count, idx) => {
               const matchingOpt = allOptions.find(o => o.color_index === idx);
@@ -966,12 +940,12 @@ export default function AdminHostLive({ sessionId }) {
                 style={{
                   background: '#26890c',
                   border: '2px solid #ffffff',
-                  padding: '0.85rem 1.75rem',
+                  padding: '0.75rem 1.25rem',
                   borderRadius: '14px',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '0.75rem',
-                  fontSize: '1.35rem',
+                  gap: '0.65rem',
+                  fontSize: 'clamp(1rem, 3.5vw, 1.35rem)',
                   fontWeight: '900',
                   boxShadow: '0 0 25px rgba(38, 137, 12, 0.7)'
                 }}
@@ -995,12 +969,12 @@ export default function AdminHostLive({ sessionId }) {
   if (gameState === 'leaderboard') {
     return (
       <div className="app-container">
-        <header className="navbar" style={{ padding: '0.75rem 2.5rem' }}>
-          <div style={{ fontSize: '1.2rem', fontWeight: '900' }}>
+        <header className="navbar">
+          <div style={{ fontSize: '1.15rem', fontWeight: '900' }}>
             Scoreboard
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div className="navbar-actions">
             <button
               onClick={() => setShowPlayerModal(true)}
               className="btn btn-secondary"
@@ -1022,8 +996,8 @@ export default function AdminHostLive({ sessionId }) {
           </div>
         </header>
 
-        <main style={{ flex: 1, padding: '2rem', maxWidth: '800px', width: '100%', margin: '0 auto' }}>
-          <h1 style={{ fontSize: '2.5rem', fontWeight: '900', textAlign: 'center', marginBottom: '2rem' }}>
+        <main style={{ flex: 1, padding: '1.25rem', maxWidth: '800px', width: '100%', margin: '0 auto' }}>
+          <h1 style={{ fontSize: 'clamp(1.75rem, 5vw, 2.5rem)', fontWeight: '900', textAlign: 'center', marginBottom: '1.5rem' }}>
             Top 5 Leaderboard
           </h1>
 
@@ -1083,14 +1057,14 @@ export default function AdminHostLive({ sessionId }) {
     const third = podium[2];
 
     return (
-      <div className="app-container" style={{ alignItems: 'center', justifyContent: 'space-between', padding: '1.5rem 2rem' }}>
-        <header style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="app-container" style={{ alignItems: 'center', justifyContent: 'space-between', padding: '1rem' }}>
+        <header className="navbar" style={{ width: '100%', borderRadius: '12px' }}>
           <div className="brand-logo">
             <span>PS SkillSift</span>
             <span className="brand-badge">Podium</span>
           </div>
 
-          <div style={{ display: 'flex', gap: '1rem' }}>
+          <div className="navbar-actions">
             <button
               onClick={() => setShowPlayerModal(true)}
               className="btn btn-secondary"
@@ -1109,11 +1083,11 @@ export default function AdminHostLive({ sessionId }) {
           </div>
         </header>
 
-        <div style={{ textAlign: 'center' }}>
-          <h1 style={{ fontSize: '3rem', fontWeight: '900', marginBottom: '0.5rem', letterSpacing: '-0.5px' }}>
+        <div style={{ textAlign: 'center', padding: '0.5rem' }}>
+          <h1 style={{ fontSize: 'clamp(1.75rem, 6vw, 3rem)', fontWeight: '900', marginBottom: '0.5rem', letterSpacing: '-0.5px' }}>
             🎉 Championship Podium 🎉
           </h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: '1.2rem' }}>
+          <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(0.95rem, 3vw, 1.2rem)' }}>
             {podiumData.quizTitle}
           </p>
         </div>
