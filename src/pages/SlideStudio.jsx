@@ -1,7 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch, getUserFromToken } from '../api';
-import sound from '../soundEngine';
-import SoundToggle from '../components/SoundToggle';
 import { 
   Plus, 
   Trash2, 
@@ -13,7 +11,6 @@ import {
   ArrowLeft, 
   Clock, 
   Award, 
-  HelpCircle,
   Triangle,
   Diamond,
   Circle,
@@ -22,7 +19,9 @@ import {
   Image as ImageIcon,
   Loader2,
   X,
-  ShieldAlert
+  ShieldAlert,
+  Upload,
+  Shuffle
 } from 'lucide-react';
 
 const SHAPES = [
@@ -52,6 +51,8 @@ export default function SlideStudio({ quizId }) {
 
   const [title, setTitle] = useState('New Quiz');
   const [description, setDescription] = useState('');
+  const [coverImage, setCoverImage] = useState('');
+  const [shuffleOptions, setShuffleOptions] = useState(false);
   const [slides, setSlides] = useState([DEFAULT_QUESTION()]);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   
@@ -68,6 +69,11 @@ export default function SlideStudio({ quizId }) {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
 
+  // Bulk Import Modal State
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importError, setImportError] = useState('');
+
   // Load existing quiz if editing
   useEffect(() => {
     if (quizId && quizId !== 'new') {
@@ -81,6 +87,8 @@ export default function SlideStudio({ quizId }) {
       const data = await apiFetch(`/api/quizzes/${id}`);
       setTitle(data.title || 'Untitled Quiz');
       setDescription(data.description || '');
+      setCoverImage(data.cover_image || '');
+      setShuffleOptions(!!data.shuffle_options);
       if (data.questions && data.questions.length > 0) {
         setSlides(data.questions);
       }
@@ -103,7 +111,6 @@ export default function SlideStudio({ quizId }) {
   };
 
   const handleAddSlide = () => {
-    sound.playSelect();
     const newSlide = DEFAULT_QUESTION();
     setSlides(prev => {
       const next = [...prev, newSlide];
@@ -114,7 +121,6 @@ export default function SlideStudio({ quizId }) {
 
   const handleDuplicateSlide = (index, e) => {
     e.stopPropagation();
-    sound.playSelect();
     const slideToCopy = JSON.parse(JSON.stringify(slides[index]));
     setSlides(prev => {
       const copy = [...prev];
@@ -130,7 +136,6 @@ export default function SlideStudio({ quizId }) {
       alert('A quiz must have at least one slide!');
       return;
     }
-    sound.playTick();
     setSlides(prev => prev.filter((_, i) => i !== index));
     if (index < activeSlideIndex) {
       setActiveSlideIndex(prev => Math.max(0, prev - 1));
@@ -143,7 +148,6 @@ export default function SlideStudio({ quizId }) {
     e.stopPropagation();
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= slides.length) return;
-    sound.playTick();
     setSlides(prev => {
       const copy = [...prev];
       const temp = copy[index];
@@ -163,17 +167,29 @@ export default function SlideStudio({ quizId }) {
   };
 
   const handleToggleCorrect = (optIndex) => {
-    sound.playSelect();
-    const updatedOptions = (currentSlide.options || []).map((opt, i) => ({
-      ...opt,
-      is_correct: i === optIndex // Single correct choice
-    }));
+    const opts = currentSlide.options || [];
+    if (currentSlide.type === 'quiz_2') {
+      const updatedOptions = opts.map((opt, i) => ({
+        ...opt,
+        is_correct: i === optIndex
+      }));
+      updateCurrentSlide({ options: updatedOptions });
+      return;
+    }
+
+    // Multi-correct toggle for quiz_4 (keep at least 1 correct option checked)
+    const currentlyCorrectCount = opts.filter(o => o.is_correct).length;
+    if (opts[optIndex]?.is_correct && currentlyCorrectCount <= 1) {
+      return;
+    }
+    const updatedOptions = opts.map((opt, i) =>
+      i === optIndex ? { ...opt, is_correct: !opt.is_correct } : opt
+    );
     updateCurrentSlide({ options: updatedOptions });
   };
 
   // Change Question Type (4 Choices vs 2 Choices True/False)
   const handleTypeChange = (newType) => {
-    sound.playSelect();
     if (newType === 'quiz_2') {
       const trueFalseOptions = [
         { option_text: 'True', is_correct: true, color_index: 1 },
@@ -197,7 +213,6 @@ export default function SlideStudio({ quizId }) {
       alert('Please provide a quiz title!');
       return;
     }
-    sound.init();
     setSaving(true);
     setErrorMsg('');
     setSaveSuccess(false);
@@ -206,6 +221,8 @@ export default function SlideStudio({ quizId }) {
       const payload = {
         title: title.trim(),
         description: description.trim(),
+        cover_image: coverImage.trim(),
+        shuffle_options: shuffleOptions,
         questions: slides
       };
 
@@ -224,11 +241,9 @@ export default function SlideStudio({ quizId }) {
         }
       }
 
-      sound.playCorrect();
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (err) {
-      sound.playWrong();
       setErrorMsg(err.message || 'Failed to save quiz');
     } finally {
       setSaving(false);
@@ -243,7 +258,6 @@ export default function SlideStudio({ quizId }) {
     }
     setAiError('');
     setAiLoading(true);
-    sound.init();
 
     try {
       const res = await apiFetch('/api/quizzes/generate-ai', {
@@ -256,7 +270,6 @@ export default function SlideStudio({ quizId }) {
       });
 
       if (res.questions && res.questions.length > 0) {
-        sound.playFanfare();
         // Append generated questions to slides
         setSlides(prev => {
           setActiveSlideIndex(prev.length);
@@ -268,11 +281,126 @@ export default function SlideStudio({ quizId }) {
         setAiError('No questions were generated. Please try again.');
       }
     } catch (err) {
-      sound.playWrong();
       setAiError(err.message || 'AI Generation failed');
     } finally {
       setAiLoading(false);
     }
+  };
+
+  // Bulk Import CSV or JSON questions
+  const parseCsvRow = (line) => {
+    const cells = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"' && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = !inQuotes;
+      } else if (ch === ',' && !inQuotes) {
+        cells.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    cells.push(current.trim());
+    return cells;
+  };
+
+  const handleBulkImport = () => {
+    setImportError('');
+    const raw = importText.trim();
+    if (!raw) {
+      setImportError('Paste CSV or JSON questions first.');
+      return;
+    }
+
+    try {
+      let imported = [];
+      if (raw.startsWith('[') || raw.startsWith('{')) {
+        const parsed = JSON.parse(raw);
+        const arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.questions) ? parsed.questions : []);
+        imported = arr.map((q) => {
+          const opts = (Array.isArray(q.options) ? q.options : []).slice(0, 4).map((o, idx) => ({
+            option_text: String(o.option_text || `Choice ${idx + 1}`),
+            is_correct: !!o.is_correct,
+            color_index: Number.isInteger(o.color_index) ? o.color_index : idx
+          }));
+          if (opts.length > 0 && !opts.some(o => o.is_correct)) opts[0].is_correct = true;
+          return {
+            question_text: String(q.question_text || 'Imported Question'),
+            type: opts.length === 2 ? 'quiz_2' : 'quiz_4',
+            time_limit: parseInt(q.time_limit, 10) || 20,
+            points: Number.isFinite(Number(q.points)) ? Number(q.points) : 1000,
+            media_url: String(q.media_url || ''),
+            options: opts
+          };
+        });
+      } else {
+        const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        lines.forEach((line, lineIdx) => {
+          const cols = parseCsvRow(line);
+          if (lineIdx === 0 && cols[0].toLowerCase().includes('question')) return;
+          const qText = cols[0];
+          const optTexts = [cols[1], cols[2], cols[3], cols[4]].filter(v => v !== undefined && v !== '');
+          if (!qText || optTexts.length < 2) return;
+
+          const correctRaw = (cols[5] || '1').toUpperCase();
+          const correctTokens = correctRaw.split(/[;|/ ]+/).filter(Boolean);
+          const correctIdxSet = new Set();
+          correctTokens.forEach((tok) => {
+            if (['1', 'A'].includes(tok)) correctIdxSet.add(0);
+            else if (['2', 'B'].includes(tok)) correctIdxSet.add(1);
+            else if (['3', 'C'].includes(tok)) correctIdxSet.add(2);
+            else if (['4', 'D'].includes(tok)) correctIdxSet.add(3);
+          });
+          if (correctIdxSet.size === 0) correctIdxSet.add(0);
+
+          const isTwo = optTexts.length === 2;
+          const options = optTexts.slice(0, 4).map((text, idx) => ({
+            option_text: text,
+            is_correct: correctIdxSet.has(idx),
+            color_index: isTwo ? (idx === 0 ? 1 : 0) : idx
+          }));
+
+          imported.push({
+            question_text: qText,
+            type: isTwo ? 'quiz_2' : 'quiz_4',
+            time_limit: parseInt(cols[6], 10) || 20,
+            points: cols[7] !== undefined && cols[7] !== '' && Number.isFinite(Number(cols[7])) ? Number(cols[7]) : 1000,
+            media_url: '',
+            options
+          });
+        });
+      }
+
+      if (imported.length === 0) {
+        setImportError('No valid questions found. Check the CSV/JSON format.');
+        return;
+      }
+
+      setSlides(prev => {
+        setActiveSlideIndex(prev.length);
+        return [...prev, ...imported];
+      });
+      setImportText('');
+      setShowImportModal(false);
+    } catch (err) {
+      setImportError('Parse failed: ' + err.message);
+    }
+  };
+
+  const handleImportFile = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      setImportText(String(ev.target?.result || ''));
+    };
+    reader.readAsText(file);
   };
 
   if (loading) {
@@ -340,7 +468,25 @@ export default function SlideStudio({ quizId }) {
           )}
 
           <button
-            onClick={() => { setShowAiModal(true); sound.playSelect(); }}
+            onClick={() => setShuffleOptions(v => !v)}
+            className={`btn ${shuffleOptions ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem' }}
+            title="Shuffle answer option order for each live session"
+          >
+            <Shuffle size={15} /> {shuffleOptions ? 'Shuffle: ON' : 'Shuffle: OFF'}
+          </button>
+
+          <button
+            onClick={() => setShowImportModal(true)}
+            className="btn btn-secondary"
+            style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem' }}
+            title="Bulk import questions from CSV or JSON"
+          >
+            <Upload size={15} /> Bulk Import
+          </button>
+
+          <button
+            onClick={() => setShowAiModal(true)}
             className="btn"
             style={{
               background: 'linear-gradient(135deg, #8a2be2, #4158d0)',
@@ -361,8 +507,6 @@ export default function SlideStudio({ quizId }) {
           >
             <Save size={16} /> {saving ? 'Saving...' : 'Save Quiz'}
           </button>
-
-          <SoundToggle />
         </div>
       </header>
 
@@ -384,7 +528,7 @@ export default function SlideStudio({ quizId }) {
             {slides.map((s, idx) => (
               <div
                 key={idx}
-                onClick={() => { setActiveSlideIndex(idx); sound.playTick(); }}
+                onClick={() => setActiveSlideIndex(idx)}
                 className={`slide-thumb ${activeSlideIndex === idx ? 'active' : ''}`}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -537,6 +681,26 @@ export default function SlideStudio({ quizId }) {
             />
           </div>
 
+          {/* Quiz Cover Image & Description bar */}
+          <div className="responsive-grid-2" style={{ background: 'rgba(0,0,0,0.2)', padding: '0.6rem 0.9rem', borderRadius: '8px' }}>
+            <input
+              type="text"
+              value={coverImage}
+              onChange={(e) => setCoverImage(e.target.value)}
+              placeholder="Quiz Cover Image URL (optional)"
+              className="form-input"
+              style={{ fontSize: '0.85rem', padding: '0.4rem 0.75rem' }}
+            />
+            <input
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Short quiz description (optional)"
+              className="form-input"
+              style={{ fontSize: '0.85rem', padding: '0.4rem 0.75rem' }}
+            />
+          </div>
+
           {/* Media / Image URL optional input */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', background: 'rgba(0,0,0,0.2)', padding: '0.5rem 1rem', borderRadius: '8px' }}>
             <ImageIcon size={18} color="rgba(255,255,255,0.6)" />
@@ -549,6 +713,12 @@ export default function SlideStudio({ quizId }) {
               style={{ fontSize: '0.85rem', padding: '0.4rem 0.75rem' }}
             />
           </div>
+
+          {currentSlide.type !== 'quiz_2' && (
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+              Tip: Click the checkmarks on options to mark 1 or more correct answers.
+            </div>
+          )}
 
           {/* 4 or 2 Colored Answers Grid */}
           <div className="answers-grid">
@@ -601,6 +771,49 @@ export default function SlideStudio({ quizId }) {
           </div>
         </main>
       </div>
+
+      {/* Bulk Import Modal */}
+      {showImportModal && (
+        <div style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(8px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem'
+        }}>
+          <div className="glass-panel animate-pop modal-panel" style={{ maxWidth: '580px', width: '100%', background: '#1c0842', maxHeight: '90vh', overflowY: 'auto' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Upload size={22} color="#ffda6b" />
+                <h3 style={{ fontSize: '1.35rem', fontWeight: '900' }}>Bulk Import Questions</h3>
+              </div>
+              <button onClick={() => setShowImportModal(false)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', lineHeight: '1.5', marginBottom: '1rem' }}>
+              Upload a <code>.csv</code> or <code>.json</code> file, or paste CSV rows:<br />
+              <code>question_text, option_1, option_2, option_3, option_4, correct (1-4 or 1;3), time_limit, points</code>
+            </p>
+            {importError && (
+              <div style={{ background: 'rgba(226, 27, 60, 0.25)', border: '1px solid #e21b3c', color: '#ff99aa', padding: '0.7rem', borderRadius: '8px', marginBottom: '1rem', fontSize: '0.85rem' }}>
+                {importError}
+              </div>
+            )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+              <input type="file" accept=".csv,.json,.txt" onChange={handleImportFile} style={{ color: '#fff', fontSize: '0.85rem' }} />
+              <textarea
+                rows={7}
+                value={importText}
+                onChange={(e) => setImportText(e.target.value)}
+                placeholder={'What is 2+2?, 3, 4, 5, 6, 2, 20, 1000\nSelect prime numbers, 2, 3, 4, 6, 1;2, 30, 1000'}
+                className="form-input"
+                style={{ fontFamily: 'monospace', fontSize: '0.85rem', resize: 'vertical' }}
+              />
+              <button onClick={handleBulkImport} className="btn btn-accent">
+                <Upload size={16} /> Import Questions into Quiz
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Gemini AI Generator Modal */}
       {showAiModal && (

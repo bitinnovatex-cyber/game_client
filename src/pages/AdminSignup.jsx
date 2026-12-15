@@ -1,7 +1,5 @@
 import React, { useState } from 'react';
 import { apiFetch } from '../api';
-import sound from '../soundEngine';
-import SoundToggle from '../components/SoundToggle';
 import { Lock, Mail, ArrowRight, Shield, AlertCircle, CheckCircle, Clock } from 'lucide-react';
 
 export default function AdminSignup() {
@@ -18,18 +16,15 @@ export default function AdminSignup() {
 
     if (password !== confirmPassword) {
       setError('Passwords do not match');
-      sound.playWrong();
       return;
     }
 
     if (password.length < 6) {
       setError('Password must be at least 6 characters');
-      sound.playWrong();
       return;
     }
 
     setLoading(true);
-    sound.init();
 
     try {
       await apiFetch('/api/auth/signup', {
@@ -38,10 +33,8 @@ export default function AdminSignup() {
       });
 
       setSuccess(true);
-      sound.playCorrect();
     } catch (err) {
       setError(err.message || 'Registration failed. Please try again.');
-      sound.playWrong();
     } finally {
       setLoading(false);
     }
@@ -54,7 +47,6 @@ export default function AdminSignup() {
           <span>PS SkillSift</span>
           <span className="brand-badge">Admin Registration</span>
         </a>
-        <SoundToggle />
       </header>
 
       <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.25rem' }}>

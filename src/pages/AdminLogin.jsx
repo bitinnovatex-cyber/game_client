@@ -1,20 +1,33 @@
-import React, { useState } from 'react';
-import { apiFetch, setToken } from '../api';
-import sound from '../soundEngine';
-import SoundToggle from '../components/SoundToggle';
-import { Lock, User, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { API_BASE, apiFetch, setToken } from '../api';
+import { Lock, User, ArrowRight, ShieldCheck, AlertCircle, Loader2 } from 'lucide-react';
 
 export default function AdminLogin() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [slowNotice, setSlowNotice] = useState(false);
   const [error, setError] = useState('');
+
+  // Pre-warm free-tier backend while user types credentials
+  useEffect(() => {
+    fetch(`${API_BASE}/api/health`).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!loading) {
+      setSlowNotice(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlowNotice(true), 3000);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     setError('');
     setLoading(true);
-    sound.init();
 
     try {
       const res = await apiFetch('/api/auth/login', {
@@ -24,18 +37,41 @@ export default function AdminLogin() {
 
       if (res.token) {
         setToken(res.token);
-        sound.playCorrect();
         window.location.hash = '#/admin';
       }
     } catch (err) {
       setError(err.message || 'Login failed. Please check credentials.');
-      sound.playWrong();
-    } finally {
       setLoading(false);
     }
   };
 
   const isPendingError = error.toLowerCase().includes('pending') || error.toLowerCase().includes('approval');
+
+  if (loading) {
+    return (
+      <div className="app-container">
+        <header className="navbar">
+          <a href="#/" className="brand-logo">
+            <span>PS SkillSift</span>
+            <span className="brand-badge">Admin Portal</span>
+          </a>
+        </header>
+        <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.25rem' }}>
+          <div className="glass-panel animate-pop modal-panel" style={{ maxWidth: '420px', width: '100%', textAlign: 'center', padding: '3rem 2rem' }}>
+            <Loader2 size={52} color="#ffda6b" className="spin" style={{ margin: '0 auto 1.25rem' }} />
+            <h2 style={{ fontSize: '1.6rem', fontWeight: '900', marginBottom: '0.5rem' }}>
+              Signing you in...
+            </h2>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', lineHeight: '1.5' }}>
+              {slowNotice
+                ? 'Waking up the server (free-tier cold start can take 15–30 seconds). Please hang tight...'
+                : 'Verifying your credentials and loading your dashboard...'}
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="app-container">
@@ -44,7 +80,6 @@ export default function AdminLogin() {
           <span>PS SkillSift</span>
           <span className="brand-badge">Admin Portal</span>
         </a>
-        <SoundToggle />
       </header>
 
       <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.25rem' }}>

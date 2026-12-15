@@ -1,7 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch, clearToken, getUserFromToken, getParticipantJoinUrl } from '../api';
-import sound from '../soundEngine';
-import SoundToggle from '../components/SoundToggle';
 import { 
   Plus, 
   Play, 
@@ -25,7 +23,12 @@ import {
   AlertTriangle,
   Mail,
   Send,
-  Check
+  Check,
+  Copy,
+  Key,
+  UserPlus,
+  Download,
+  PauseCircle
 } from 'lucide-react';
 
 export default function AdminDashboard() {
@@ -50,10 +53,24 @@ export default function AdminDashboard() {
   const [emailFeedback, setEmailFeedback] = useState(null);
   const [verifyingSmtp, setVerifyingSmtp] = useState(false);
 
-  // Report email state
+  // Report email & pagination state
   const [reportEmailTo, setReportEmailTo] = useState('');
   const [sendingReportEmail, setSendingReportEmail] = useState(false);
   const [reportEmailMsg, setReportEmailMsg] = useState('');
+  const [loadingReportPage, setLoadingReportPage] = useState(false);
+
+  // User Create / Password Reset / Self Change Password state
+  const [showCreateUserModal, setShowCreateUserModal] = useState(false);
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserStatus, setNewUserStatus] = useState('approved');
+  const [creatingUser, setCreatingUser] = useState(false);
+
+  const [showChangePwdModal, setShowChangePwdModal] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newSelfPassword, setNewSelfPassword] = useState('');
+  const [changingPwd, setChangingPwd] = useState(false);
+  const [changePwdMsg, setChangePwdMsg] = useState('');
 
   useEffect(() => {
     fetchQuizzes();
@@ -74,7 +91,6 @@ export default function AdminDashboard() {
   };
 
   const handleVerifySmtp = async () => {
-    sound.playSelect();
     setVerifyingSmtp(true);
     setEmailFeedback(null);
     try {
@@ -82,8 +98,8 @@ export default function AdminDashboard() {
       setEmailStatus(prev => ({ ...prev, ...res }));
       setEmailFeedback(
         res.ok
-          ? { type: 'success', text: `SMTP verified and ready (${res.sender})` }
-          : { type: 'error', text: res.error || 'SMTP verification failed' }
+          ? { type: 'success', text: `Email transport verified (${res.sender})` }
+          : { type: 'error', text: res.error || 'Verification failed' }
       );
     } catch (err) {
       setEmailFeedback({ type: 'error', text: err.message });
@@ -94,7 +110,6 @@ export default function AdminDashboard() {
 
   const handleSendAdminEmail = async (e) => {
     e.preventDefault();
-    sound.init();
     setSendingEmail(true);
     setEmailFeedback(null);
     try {
@@ -109,13 +124,11 @@ export default function AdminDashboard() {
           joinUrl: cleanPin ? getParticipantJoinUrl(cleanPin) : undefined
         })
       });
-      sound.playCorrect();
       setEmailFeedback({ type: 'success', text: res.message || `Email sent to ${res.sentCount} recipient(s).` });
       setEmailSubject('');
       setEmailMessage('');
       setEmailQuizPin('');
     } catch (err) {
-      sound.playWrong();
       setEmailFeedback({ type: 'error', text: err.message || 'Failed to send email' });
     } finally {
       setSendingEmail(false);
@@ -132,11 +145,9 @@ export default function AdminDashboard() {
         method: 'POST',
         body: JSON.stringify({ recipients: reportEmailTo })
       });
-      sound.playCorrect();
       setReportEmailMsg(res.message || 'Report emailed successfully!');
       setReportEmailTo('');
     } catch (err) {
-      sound.playWrong();
       setReportEmailMsg('Error: ' + (err.message || 'Failed to email report'));
     } finally {
       setSendingReportEmail(false);
@@ -180,20 +191,88 @@ export default function AdminDashboard() {
   };
 
   const handleUpdateUserStatus = async (userId, newStatus) => {
-    sound.playSelect();
     setUpdatingUserId(userId);
     try {
       await apiFetch(`/api/auth/users/${userId}/status`, {
         method: 'PUT',
         body: JSON.stringify({ status: newStatus })
       });
-      sound.playCorrect();
       fetchUsers();
     } catch (err) {
-      sound.playWrong();
       alert('Failed to update status: ' + err.message);
     } finally {
       setUpdatingUserId(null);
+    }
+  };
+
+  const handleCreateUser = async (e) => {
+    e.preventDefault();
+    setCreatingUser(true);
+    try {
+      await apiFetch('/api/auth/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: newUserEmail,
+          password: newUserPassword,
+          status: newUserStatus
+        })
+      });
+      setShowCreateUserModal(false);
+      setNewUserEmail('');
+      setNewUserPassword('');
+      setNewUserStatus('approved');
+      fetchUsers();
+    } catch (err) {
+      alert('Failed to create user: ' + err.message);
+    } finally {
+      setCreatingUser(false);
+    }
+  };
+
+  const handleResetUserPassword = async (userId, email) => {
+    const newPwd = window.prompt(`Enter new password for ${email} (min 6 chars):`);
+    if (!newPwd) return;
+    if (newPwd.length < 6) {
+      alert('Password must be at least 6 characters.');
+      return;
+    }
+    try {
+      await apiFetch(`/api/auth/users/${userId}/password`, {
+        method: 'PUT',
+        body: JSON.stringify({ newPassword: newPwd })
+      });
+      alert(`Password updated for ${email}`);
+    } catch (err) {
+      alert('Failed to reset password: ' + err.message);
+    }
+  };
+
+  const handleDeleteUser = async (userId, email) => {
+    if (!window.confirm(`Permanently delete user "${email}"?`)) return;
+    try {
+      await apiFetch(`/api/auth/users/${userId}`, { method: 'DELETE' });
+      fetchUsers();
+    } catch (err) {
+      alert('Failed to delete user: ' + err.message);
+    }
+  };
+
+  const handleSelfChangePassword = async (e) => {
+    e.preventDefault();
+    setChangingPwd(true);
+    setChangePwdMsg('');
+    try {
+      const res = await apiFetch('/api/auth/change-password', {
+        method: 'PUT',
+        body: JSON.stringify({ currentPassword, newPassword: newSelfPassword })
+      });
+      setChangePwdMsg(res.message || 'Password updated!');
+      setCurrentPassword('');
+      setNewSelfPassword('');
+    } catch (err) {
+      setChangePwdMsg('Error: ' + err.message);
+    } finally {
+      setChangingPwd(false);
     }
   };
 
@@ -202,8 +281,6 @@ export default function AdminDashboard() {
       alert('Super Admin has read-only access. Please log in with a standard Admin account to host live quizzes.');
       return;
     }
-    sound.init();
-    sound.playSelect();
     try {
       const res = await apiFetch('/api/sessions/launch', {
         method: 'POST',
@@ -217,6 +294,28 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleResumeSession = async (sessionId) => {
+    if (isSuperAdmin) return;
+    try {
+      const res = await apiFetch(`/api/sessions/${sessionId}/resume`, { method: 'POST' });
+      if (res.session?.id) {
+        window.location.hash = `#/admin/host/${res.session.id}`;
+      }
+    } catch (err) {
+      alert(err.message || 'Failed to resume paused session');
+    }
+  };
+
+  const handleDuplicateQuiz = async (quizId) => {
+    if (isSuperAdmin) return;
+    try {
+      await apiFetch(`/api/quizzes/${quizId}/duplicate`, { method: 'POST' });
+      fetchQuizzes();
+    } catch (err) {
+      alert(err.message || 'Failed to duplicate quiz');
+    }
+  };
+
   const handleDeleteQuiz = async (quizId, title) => {
     if (isSuperAdmin) {
       alert('Super Admin has read-only access. Quiz deletion is restricted to the quiz owner.');
@@ -225,7 +324,6 @@ export default function AdminDashboard() {
     if (confirm(`Are you sure you want to delete "${title}"?`)) {
       try {
         await apiFetch(`/api/quizzes/${quizId}`, { method: 'DELETE' });
-        sound.playTick();
         fetchQuizzes();
       } catch (err) {
         alert(err.message || 'Failed to delete quiz');
@@ -233,18 +331,56 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleViewReport = async (sessionId) => {
-    sound.playSelect();
+  const handleViewReport = async (sessionId, page = 1) => {
     try {
-      const data = await apiFetch(`/api/sessions/${sessionId}/report`);
+      setLoadingReportPage(true);
+      const data = await apiFetch(`/api/sessions/${sessionId}/report?page=${page}&limit=50`);
       setSelectedReport(data);
     } catch (err) {
       alert('Failed to load report: ' + err.message);
+    } finally {
+      setLoadingReportPage(false);
     }
   };
 
+  const handleDownloadCsv = () => {
+    if (!selectedReport) return;
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [];
+    lines.push(['Session', selectedReport.session.quiz_title, 'PIN', selectedReport.session.pin].map(esc).join(','));
+    lines.push('');
+    lines.push(['--- LEADERBOARD ---'].map(esc).join(','));
+    lines.push(['Rank', 'Nickname', 'Score', 'Max Streak'].map(esc).join(','));
+    (selectedReport.players || []).forEach((p, idx) => {
+      lines.push([idx + 1, p.nickname, p.score, p.streak].map(esc).join(','));
+    });
+
+    if (Array.isArray(selectedReport.questionStats) && selectedReport.questionStats.length > 0) {
+      lines.push('');
+      lines.push(['--- PER-QUESTION ACCURACY ---'].map(esc).join(','));
+      lines.push(['Slide', 'Question', 'Total Answers', 'Correct', 'Accuracy %', 'Avg Time (s)'].map(esc).join(','));
+      selectedReport.questionStats.forEach((qs, idx) => {
+        lines.push([
+          idx + 1,
+          qs.question_text,
+          qs.total_answers,
+          qs.correct_count,
+          qs.accuracy_percent,
+          ((qs.avg_time_ms || 0) / 1000).toFixed(1)
+        ].map(esc).join(','));
+      });
+    }
+
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `report_${(selectedReport.session.quiz_title || 'quiz').replace(/[^a-z0-9]/gi, '_')}_${selectedReport.session.pin}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleLogout = () => {
-    sound.playTick();
     clearToken();
     window.location.hash = '#/login';
   };
@@ -278,7 +414,16 @@ export default function AdminDashboard() {
             </span>
           </div>
 
-          <SoundToggle />
+          {!isSuperAdmin && (
+            <button
+              onClick={() => { setChangePwdMsg(''); setShowChangePwdModal(true); }}
+              className="btn btn-secondary"
+              style={{ padding: '0.45rem 0.9rem', fontSize: '0.85rem' }}
+              title="Change Password"
+            >
+              <Key size={16} /> Password
+            </button>
+          )}
 
           <button
             onClick={handleLogout}
@@ -297,7 +442,7 @@ export default function AdminDashboard() {
         <div style={{ display: 'flex', gap: '1rem', borderBottom: '1px solid var(--card-border)', paddingBottom: '1rem', marginBottom: '2rem', flexWrap: 'wrap', alignItems: 'center' }}>
           {isSuperAdmin && (
             <button
-              onClick={() => { setActiveTab('users'); sound.playTick(); }}
+              onClick={() => setActiveTab('users')}
               className={`btn ${activeTab === 'users' ? 'btn-primary' : 'btn-secondary'}`}
               style={{ padding: '0.65rem 1.5rem', position: 'relative' }}
             >
@@ -314,7 +459,7 @@ export default function AdminDashboard() {
           )}
 
           <button
-            onClick={() => { setActiveTab('quizzes'); sound.playTick(); }}
+            onClick={() => setActiveTab('quizzes')}
             className={`btn ${activeTab === 'quizzes' ? 'btn-primary' : 'btn-secondary'}`}
             style={{ padding: '0.65rem 1.5rem' }}
           >
@@ -322,7 +467,7 @@ export default function AdminDashboard() {
           </button>
 
           <button
-            onClick={() => { setActiveTab('history'); sound.playTick(); }}
+            onClick={() => setActiveTab('history')}
             className={`btn ${activeTab === 'history' ? 'btn-primary' : 'btn-secondary'}`}
             style={{ padding: '0.65rem 1.5rem' }}
           >
@@ -331,7 +476,7 @@ export default function AdminDashboard() {
 
           {isSuperAdmin && (
             <button
-              onClick={() => { setActiveTab('email'); sound.playTick(); }}
+              onClick={() => setActiveTab('email')}
               className={`btn ${activeTab === 'email' ? 'btn-primary' : 'btn-secondary'}`}
               style={{ padding: '0.65rem 1.5rem' }}
             >
@@ -343,7 +488,6 @@ export default function AdminDashboard() {
             <div style={{ marginLeft: 'auto' }}>
               <a
                 href="#/admin/create"
-                onClick={() => sound.playSelect()}
                 className="btn btn-accent"
                 style={{ padding: '0.65rem 1.5rem' }}
               >
@@ -358,14 +502,23 @@ export default function AdminDashboard() {
         {/* ===================================== */}
         {isSuperAdmin && activeTab === 'users' && (
           <div>
-            <div className="glass-panel" style={{ padding: '1.25rem 1.5rem', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem', background: 'rgba(70, 23, 143, 0.35)', border: '1px solid rgba(134, 76, 191, 0.4)' }}>
-              <ShieldCheck size={24} color="#ffd700" style={{ flexShrink: 0 }} />
-              <div>
-                <strong style={{ color: '#ffd700', fontSize: '1rem' }}>Super Admin Authorization Control</strong>
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', margin: '2px 0 0' }}>
-                  Review and approve or reject admin registration requests. Only approved users can log in and create quizzes.
-                </p>
+            <div className="glass-panel" style={{ padding: '1.25rem 1.5rem', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', background: 'rgba(70, 23, 143, 0.35)', border: '1px solid rgba(134, 76, 191, 0.4)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <ShieldCheck size={24} color="#ffd700" style={{ flexShrink: 0 }} />
+                <div>
+                  <strong style={{ color: '#ffd700', fontSize: '1rem' }}>Super Admin Authorization Control</strong>
+                  <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', margin: '2px 0 0' }}>
+                    Create, approve, reject, reset passwords, or delete user accounts.
+                  </p>
+                </div>
               </div>
+              <button
+                onClick={() => setShowCreateUserModal(true)}
+                className="btn btn-accent"
+                style={{ padding: '0.55rem 1.1rem', fontSize: '0.88rem' }}
+              >
+                <UserPlus size={16} /> Create User
+              </button>
             </div>
 
             {safeUserList.length === 0 ? (
@@ -431,19 +584,19 @@ export default function AdminDashboard() {
                             )}
                           </td>
                           <td style={{ padding: '1rem 1.25rem', textAlign: 'right' }}>
-                            <div style={{ display: 'inline-flex', gap: '0.5rem' }}>
+                            <div style={{ display: 'inline-flex', gap: '0.4rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                               {!isApproved && (
                                 <button
                                   disabled={updatingUserId === u.id}
                                   onClick={() => handleUpdateUserStatus(u.id, 'approved')}
                                   className="btn"
                                   style={{
-                                    background: '#26890c', color: '#fff', padding: '0.45rem 0.85rem',
-                                    fontSize: '0.85rem', borderRadius: '6px'
+                                    background: '#26890c', color: '#fff', padding: '0.4rem 0.75rem',
+                                    fontSize: '0.82rem', borderRadius: '6px'
                                   }}
                                   title="Approve access"
                                 >
-                                  <UserCheck size={16} /> Approve
+                                  <UserCheck size={15} /> Approve
                                 </button>
                               )}
                               {!isRejected && (
@@ -452,14 +605,30 @@ export default function AdminDashboard() {
                                   onClick={() => handleUpdateUserStatus(u.id, 'rejected')}
                                   className="btn btn-secondary"
                                   style={{
-                                    color: '#ff8899', borderColor: '#e21b3c', padding: '0.45rem 0.85rem',
-                                    fontSize: '0.85rem', borderRadius: '6px'
+                                    color: '#ff8899', borderColor: '#e21b3c', padding: '0.4rem 0.75rem',
+                                    fontSize: '0.82rem', borderRadius: '6px'
                                   }}
                                   title="Reject access"
                                 >
-                                  <UserX size={16} /> Reject
+                                  <UserX size={15} /> Reject
                                 </button>
                               )}
+                              <button
+                                onClick={() => handleResetUserPassword(u.id, u.email)}
+                                className="btn btn-secondary"
+                                style={{ padding: '0.4rem 0.65rem', fontSize: '0.82rem', borderRadius: '6px' }}
+                                title="Reset password"
+                              >
+                                <Key size={14} />
+                              </button>
+                              <button
+                                onClick={() => handleDeleteUser(u.id, u.email)}
+                                className="btn btn-secondary"
+                                style={{ padding: '0.4rem 0.65rem', fontSize: '0.82rem', borderRadius: '6px', color: '#ff7777' }}
+                                title="Delete user"
+                              >
+                                <Trash2 size={14} />
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -506,6 +675,14 @@ export default function AdminDashboard() {
                 {safeQuizzes.map((quiz) => (
                   <div key={quiz.id} className="glass-panel animate-pop" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                     <div>
+                      {quiz.cover_image && (
+                        <img
+                          src={quiz.cover_image}
+                          alt={quiz.title}
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                          style={{ width: '100%', height: '130px', objectFit: 'cover', borderRadius: '10px', marginBottom: '0.9rem' }}
+                        />
+                      )}
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                         <span style={{
                           background: 'rgba(255,255,255,0.15)', padding: '0.25rem 0.65rem',
@@ -537,29 +714,37 @@ export default function AdminDashboard() {
                     </div>
 
                     {!isSuperAdmin ? (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '1.5rem', borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: '1rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', marginTop: '1.5rem', borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: '1rem', flexWrap: 'wrap' }}>
                         <button
                           onClick={() => handleHostQuiz(quiz.id)}
                           className="btn btn-primary"
-                          style={{ flex: 1, padding: '0.65rem 1rem', fontSize: '0.95rem' }}
+                          style={{ flex: 1, minWidth: '120px', padding: '0.65rem 1rem', fontSize: '0.95rem' }}
                         >
                           <Play size={16} fill="#25076b" /> Host Live
                         </button>
 
                         <a
                           href={`#/admin/edit/${quiz.id}`}
-                          onClick={() => sound.playSelect()}
                           className="btn btn-secondary"
-                          style={{ padding: '0.65rem 0.9rem' }}
+                          style={{ padding: '0.65rem 0.85rem' }}
                           title="Edit Slides"
                         >
                           <Edit3 size={16} />
                         </a>
 
                         <button
+                          onClick={() => handleDuplicateQuiz(quiz.id)}
+                          className="btn btn-secondary"
+                          style={{ padding: '0.65rem 0.85rem' }}
+                          title="Duplicate Quiz"
+                        >
+                          <Copy size={16} />
+                        </button>
+
+                        <button
                           onClick={() => handleDeleteQuiz(quiz.id, quiz.title)}
                           className="btn btn-secondary"
-                          style={{ padding: '0.65rem 0.9rem', color: '#ff7777' }}
+                          style={{ padding: '0.65rem 0.85rem', color: '#ff7777' }}
                           title="Delete Quiz"
                         >
                           <Trash2 size={16} />
@@ -608,8 +793,13 @@ export default function AdminDashboard() {
                     }}
                   >
                     <div>
-                      <div style={{ fontSize: '1.25rem', fontWeight: '800', marginBottom: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                      <div style={{ fontSize: '1.25rem', fontWeight: '800', marginBottom: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                         <span>{h.quiz_title}</span>
+                        {h.status === 'paused' && (
+                          <span style={{ fontSize: '0.75rem', padding: '0.2rem 0.6rem', background: 'rgba(216,158,0,0.25)', border: '1px solid #d89e00', borderRadius: '10px', color: '#ffda6b', fontWeight: '800', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                            <PauseCircle size={12} /> Paused
+                          </span>
+                        )}
                         {isSuperAdmin && h.creator_email && (
                           <span style={{ fontSize: '0.75rem', padding: '0.2rem 0.6rem', background: 'rgba(134,76,191,0.3)', borderRadius: '10px', color: '#ffda6b', fontWeight: '700' }}>
                             by {h.creator_email}
@@ -624,13 +814,24 @@ export default function AdminDashboard() {
                       </div>
                     </div>
 
-                    <button
-                      onClick={() => handleViewReport(h.id)}
-                      className="btn btn-secondary"
-                      style={{ padding: '0.55rem 1.25rem', fontSize: '0.9rem' }}
-                    >
-                      <Eye size={16} /> View Student Report
-                    </button>
+                    <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                      {!isSuperAdmin && h.status === 'paused' && (
+                        <button
+                          onClick={() => handleResumeSession(h.id)}
+                          className="btn btn-accent"
+                          style={{ padding: '0.55rem 1.25rem', fontSize: '0.9rem' }}
+                        >
+                          <Play size={16} /> Resume Quiz
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleViewReport(h.id, 1)}
+                        className="btn btn-secondary"
+                        style={{ padding: '0.55rem 1.25rem', fontSize: '0.9rem' }}
+                      >
+                        <Eye size={16} /> View Student Report
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -776,21 +977,30 @@ export default function AdminDashboard() {
             maxWidth: '1000px', width: '100%', maxHeight: '92vh', background: '#1c0842',
             display: 'flex', flexDirection: 'column', overflow: 'hidden'
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '1rem', gap: '0.75rem', flexWrap: 'wrap' }}>
               <div>
-                <h2 style={{ fontSize: '1.6rem', fontWeight: '900' }}>
+                <h2 style={{ fontSize: 'clamp(1.2rem, 3.8vw, 1.6rem)', fontWeight: '900' }}>
                   Session Report: {selectedReport.session.quiz_title}
                 </h2>
                 <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: '0.25rem' }}>
-                  PIN: {selectedReport.session.pin} • Total Players: {(selectedReport.players || []).length} • Ended: {new Date(selectedReport.session.ended_at || selectedReport.session.started_at).toLocaleString()}
+                  PIN: {selectedReport.session.pin} • Total Players: {(selectedReport.players || []).length} • {selectedReport.session.ended_at ? `Ended: ${new Date(selectedReport.session.ended_at).toLocaleString()}` : `Started: ${new Date(selectedReport.session.started_at).toLocaleString()}`}
                 </div>
               </div>
-              <button
-                onClick={() => { setSelectedReport(null); setReportEmailMsg(''); setReportEmailTo(''); }}
-                style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}
-              >
-                <X size={24} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                <button
+                  onClick={handleDownloadCsv}
+                  className="btn btn-accent"
+                  style={{ padding: '0.45rem 0.9rem', fontSize: '0.85rem' }}
+                >
+                  <Download size={15} /> Download CSV
+                </button>
+                <button
+                  onClick={() => { setSelectedReport(null); setReportEmailMsg(''); setReportEmailTo(''); }}
+                  style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}
+                >
+                  <X size={24} />
+                </button>
+              </div>
             </div>
 
             {isSuperAdmin && emailStatus.configured && (
@@ -849,10 +1059,70 @@ export default function AdminDashboard() {
                 </table>
               </div>
 
+              {/* Per-Question Analytics Breakdown */}
+              {Array.isArray(selectedReport.questionStats) && selectedReport.questionStats.length > 0 && (
+                <>
+                  <h4 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.75rem', color: '#ffda6b' }}>
+                    Per-Question Accuracy Analytics
+                  </h4>
+                  <div className="responsive-table-wrap" style={{ marginBottom: '2rem', borderRadius: '8px' }}>
+                    <table style={{ width: '100%', minWidth: '520px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+                      <thead style={{ background: 'rgba(255,255,255,0.1)' }}>
+                        <tr>
+                          <th style={{ padding: '0.65rem 1rem' }}>#</th>
+                          <th style={{ padding: '0.65rem 1rem' }}>Question</th>
+                          <th style={{ padding: '0.65rem 1rem' }}>Answered</th>
+                          <th style={{ padding: '0.65rem 1rem' }}>Accuracy</th>
+                          <th style={{ padding: '0.65rem 1rem' }}>Avg Time</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {selectedReport.questionStats.map((qs, idx) => (
+                          <tr key={qs.question_id} style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                            <td style={{ padding: '0.6rem 1rem', fontWeight: '800' }}>{idx + 1}</td>
+                            <td style={{ padding: '0.6rem 1rem', maxWidth: '300px' }}>{qs.question_text}</td>
+                            <td style={{ padding: '0.6rem 1rem' }}>{qs.correct_count} / {qs.total_answers}</td>
+                            <td style={{ padding: '0.6rem 1rem', fontWeight: '800', color: qs.accuracy_percent >= 50 ? '#66ee88' : '#ff8899' }}>
+                              {qs.accuracy_percent}%
+                            </td>
+                            <td style={{ padding: '0.6rem 1rem' }}>{((qs.avg_time_ms || 0) / 1000).toFixed(1)}s</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
               {/* Individual Question Choices / Attendance Breakdown */}
-              <h4 style={{ fontSize: '1.1rem', fontWeight: '800', marginBottom: '0.75rem', color: '#ffda6b' }}>
-                Student Answers & Choices Detail
-              </h4>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                <h4 style={{ fontSize: '1.1rem', fontWeight: '800', color: '#ffda6b' }}>
+                  Student Answers & Choices Detail {selectedReport.answersPagination ? `(${selectedReport.answersPagination.totalAnswers} total)` : ''}
+                </h4>
+                {selectedReport.answersPagination && selectedReport.answersPagination.totalPages > 1 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <button
+                      disabled={loadingReportPage || selectedReport.answersPagination.page <= 1}
+                      onClick={() => handleViewReport(selectedReport.session.id, selectedReport.answersPagination.page - 1)}
+                      className="btn btn-secondary"
+                      style={{ padding: '0.3rem 0.7rem', fontSize: '0.8rem' }}
+                    >
+                      Prev
+                    </button>
+                    <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                      Page {selectedReport.answersPagination.page} of {selectedReport.answersPagination.totalPages}
+                    </span>
+                    <button
+                      disabled={loadingReportPage || selectedReport.answersPagination.page >= selectedReport.answersPagination.totalPages}
+                      onClick={() => handleViewReport(selectedReport.session.id, selectedReport.answersPagination.page + 1)}
+                      className="btn btn-secondary"
+                      style={{ padding: '0.3rem 0.7rem', fontSize: '0.8rem' }}
+                    >
+                      Next
+                    </button>
+                  </div>
+                )}
+              </div>
               <div className="responsive-table-wrap" style={{ borderRadius: '8px' }}>
                 <table style={{ width: '100%', minWidth: '640px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
                   <thead style={{ background: 'rgba(255,255,255,0.1)' }}>
@@ -898,6 +1168,66 @@ export default function AdminDashboard() {
                 </table>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+      {/* Super Admin: Create User Modal */}
+      {showCreateUserModal && (
+        <div style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(8px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1001, padding: '1rem'
+        }}>
+          <div className="glass-panel animate-pop modal-panel" style={{ maxWidth: '440px', width: '100%', background: '#1c0842' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+              <h3 style={{ fontSize: '1.35rem', fontWeight: '900' }}>Create User Account</h3>
+              <button onClick={() => setShowCreateUserModal(false)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleCreateUser} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <input type="email" required value={newUserEmail} onChange={(e) => setNewUserEmail(e.target.value)} placeholder="user@example.com" className="form-input" />
+              <input type="password" required minLength={6} value={newUserPassword} onChange={(e) => setNewUserPassword(e.target.value)} placeholder="Password (min 6 chars)" className="form-input" />
+              <select value={newUserStatus} onChange={(e) => setNewUserStatus(e.target.value)} className="form-input">
+                <option value="approved">Approved (can log in immediately)</option>
+                <option value="pending">Pending Approval</option>
+              </select>
+              <button type="submit" disabled={creatingUser} className="btn btn-accent">
+                {creatingUser ? 'Creating...' : 'Create User'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* User: Change Own Password Modal */}
+      {showChangePwdModal && (
+        <div style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(8px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1001, padding: '1rem'
+        }}>
+          <div className="glass-panel animate-pop modal-panel" style={{ maxWidth: '420px', width: '100%', background: '#1c0842' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+              <h3 style={{ fontSize: '1.35rem', fontWeight: '900' }}>Change Password</h3>
+              <button onClick={() => setShowChangePwdModal(false)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+            {changePwdMsg && (
+              <div style={{
+                marginBottom: '1rem', padding: '0.7rem', borderRadius: '8px', fontSize: '0.85rem',
+                background: changePwdMsg.startsWith('Error:') ? 'rgba(226,27,60,0.25)' : 'rgba(38,137,12,0.25)',
+                color: changePwdMsg.startsWith('Error:') ? '#ff8899' : '#66ee88'
+              }}>
+                {changePwdMsg}
+              </div>
+            )}
+            <form onSubmit={handleSelfChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <input type="password" required value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="Current Password" className="form-input" />
+              <input type="password" required minLength={6} value={newSelfPassword} onChange={(e) => setNewSelfPassword(e.target.value)} placeholder="New Password (min 6 chars)" className="form-input" />
+              <button type="submit" disabled={changingPwd} className="btn btn-primary">
+                {changingPwd ? 'Updating...' : 'Update Password'}
+              </button>
+            </form>
           </div>
         </div>
       )}

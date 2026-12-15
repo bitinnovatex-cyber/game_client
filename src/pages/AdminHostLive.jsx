@@ -25,7 +25,11 @@ import {
   QrCode,
   Copy,
   Check,
-  ExternalLink
+  ExternalLink,
+  Lock,
+  Unlock,
+  Pause,
+  StopCircle
 } from 'lucide-react';
 
 const SHAPES = [
@@ -46,6 +50,8 @@ export default function AdminHostLive({ sessionId }) {
   const [leaderboard, setLeaderboard] = useState([]);
   const [isLastQuestion, setIsLastQuestion] = useState(false);
   const [podiumData, setPodiumData] = useState(null);
+  const [isLocked, setIsLocked] = useState(false);
+  const [pausedInfo, setPausedInfo] = useState(null);
 
   // QR Code & Join Link state
   const [qrCodeUrl, setQrCodeUrl] = useState('');
@@ -123,6 +129,15 @@ export default function AdminHostLive({ sessionId }) {
           setSession(res.game);
           setPlayers(res.game.players || []);
           setGameState(res.game.state || 'lobby');
+          setIsLocked(!!res.game.isLocked);
+          if (res.game.state === 'paused') {
+            setPausedInfo({
+              pausedFromState: res.game.pausedFromState,
+              currentQIndex: res.game.currentQIndex,
+              totalQuestions: res.game.totalQuestions,
+              timeLeft: res.game.timeLeft
+            });
+          }
           if (res.game.currentQuestion) {
             setCurrentQuestion(res.game.currentQuestion);
             setTimeLeft(res.game.timeLeft || 0);
@@ -242,6 +257,16 @@ export default function AdminHostLive({ sessionId }) {
       });
     });
 
+    socket.on('game-paused', (data) => {
+      clearLocalTimer();
+      setPausedInfo(data);
+      setGameState('paused');
+    });
+
+    socket.on('lobby-lock-update', (data) => {
+      setIsLocked(!!data.isLocked);
+    });
+
     socket.on('game-ended', () => {
       clearLocalTimer();
       window.location.hash = '#/admin';
@@ -259,6 +284,8 @@ export default function AdminHostLive({ sessionId }) {
       socket.off('question-result');
       socket.off('show-leaderboard');
       socket.off('game-podium');
+      socket.off('game-paused');
+      socket.off('lobby-lock-update');
       socket.off('game-ended');
     };
   }, [sessionId]);
@@ -285,8 +312,39 @@ export default function AdminHostLive({ sessionId }) {
   };
 
   const handleShowPodium = () => {
+    if (!socketRef.current) return;
     sound.playFanfare();
     socketRef.current.emit('host-show-podium', { sessionId });
+  };
+
+  const handleToggleLock = () => {
+    if (!socketRef.current) return;
+    sound.playTick();
+    socketRef.current.emit('host-toggle-lock', { sessionId }, (res) => {
+      if (res && res.success) {
+        setIsLocked(!!res.isLocked);
+      }
+    });
+  };
+
+  const handlePauseQuiz = () => {
+    if (!socketRef.current) return;
+    sound.playTick();
+    socketRef.current.emit('host-pause-quiz', { sessionId });
+  };
+
+  const handleResumeQuiz = () => {
+    if (!socketRef.current) return;
+    sound.playSelect();
+    socketRef.current.emit('host-resume-quiz', { sessionId });
+  };
+
+  const handleStopQuizEarly = () => {
+    if (!socketRef.current) return;
+    if (window.confirm('Stop the quiz now and show the final podium based on current scores?')) {
+      sound.playFanfare();
+      socketRef.current.emit('host-stop-quiz', { sessionId });
+    }
   };
 
   const handleEndSession = async () => {
@@ -499,6 +557,20 @@ export default function AdminHostLive({ sessionId }) {
             >
               {copiedLink ? <Check size={16} color="#4ade80" /> : <Copy size={16} />}
               <span>{copiedLink ? 'Link Copied!' : 'Copy Link'}</span>
+            </button>
+            <button
+              onClick={handleToggleLock}
+              className="btn btn-secondary"
+              style={{
+                padding: '0.5rem 1rem',
+                fontSize: '0.85rem',
+                borderColor: isLocked ? '#e21b3c' : undefined,
+                color: isLocked ? '#ff99aa' : undefined
+              }}
+              title={isLocked ? 'Unlock lobby to allow new players' : 'Lock lobby to block new players'}
+            >
+              {isLocked ? <Lock size={16} /> : <Unlock size={16} />}
+              <span>{isLocked ? 'Lobby Locked' : 'Lock Lobby'}</span>
             </button>
             <button
               onClick={() => setShowPlayerModal(true)}
@@ -753,6 +825,12 @@ export default function AdminHostLive({ sessionId }) {
             <button onClick={handleSkipQuestion} className="btn btn-secondary" style={{ padding: '0.5rem 1rem', fontSize: '0.9rem' }}>
               <SkipForward size={16} /> Skip Timer
             </button>
+            <button onClick={handlePauseQuiz} className="btn btn-secondary" style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem', color: '#ffda6b' }}>
+              <Pause size={15} /> Pause
+            </button>
+            <button onClick={handleStopQuizEarly} className="btn btn-danger" style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem' }}>
+              <StopCircle size={15} /> Stop Quiz
+            </button>
             <SoundToggle />
           </div>
         </header>
@@ -852,6 +930,12 @@ export default function AdminHostLive({ sessionId }) {
               style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}
             >
               <Users size={16} /> Players ({players.length})
+            </button>
+            <button onClick={handlePauseQuiz} className="btn btn-secondary" style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem', color: '#ffda6b' }}>
+              <Pause size={15} /> Pause
+            </button>
+            <button onClick={handleStopQuizEarly} className="btn btn-danger" style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem' }}>
+              <StopCircle size={15} /> Stop Quiz
             </button>
             <button onClick={handleShowLeaderboard} className="btn btn-primary" style={{ padding: '0.65rem 1.75rem', fontSize: '1.1rem' }}>
               <span>Show Leaderboard</span>
@@ -982,6 +1066,12 @@ export default function AdminHostLive({ sessionId }) {
             >
               <Users size={16} /> Players ({players.length})
             </button>
+            <button onClick={handlePauseQuiz} className="btn btn-secondary" style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem', color: '#ffda6b' }}>
+              <Pause size={15} /> Pause
+            </button>
+            <button onClick={handleStopQuizEarly} className="btn btn-danger" style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem' }}>
+              <StopCircle size={15} /> Stop Quiz
+            </button>
             {isLastQuestion ? (
               <button onClick={handleShowPodium} className="btn btn-primary" style={{ padding: '0.65rem 2rem', fontSize: '1.15rem' }}>
                 <Trophy size={20} /> Final Podium
@@ -1038,6 +1128,70 @@ export default function AdminHostLive({ sessionId }) {
                 </div>
               </div>
             ))}
+          </div>
+        </main>
+
+        {renderPlayerModal()}
+        {renderQrModal()}
+      </div>
+    );
+  }
+
+  // ==========================================
+  // STAGE 5.5: QUIZ PAUSED (SAVED IN DB)
+  // ==========================================
+  if (gameState === 'paused') {
+    return (
+      <div className="app-container" style={{ justifyContent: 'space-between' }}>
+        <header className="navbar">
+          <div>
+            <div style={{ fontSize: '0.8rem', color: '#ffda6b', textTransform: 'uppercase', fontWeight: '800' }}>Quiz Paused</div>
+            <h2 style={{ fontSize: 'clamp(1.15rem, 3.5vw, 1.6rem)', fontWeight: '900' }}>{session.title}</h2>
+          </div>
+
+          <div className="navbar-actions">
+            <button onClick={() => setShowQrModal(true)} className="btn btn-secondary" style={{ padding: '0.45rem 0.9rem', fontSize: '0.85rem' }}>
+              <QrCode size={16} /> PIN: {session?.pin}
+            </button>
+            <button onClick={() => setShowPlayerModal(true)} className="btn btn-secondary" style={{ padding: '0.45rem 0.9rem', fontSize: '0.85rem' }}>
+              <Users size={16} /> Players ({players.length})
+            </button>
+            <SoundToggle />
+          </div>
+        </header>
+
+        <main style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.25rem', textAlign: 'center' }}>
+          <div className="glass-panel animate-pop modal-panel" style={{ maxWidth: '520px', width: '100%' }}>
+            <div style={{
+              width: '76px', height: '76px', borderRadius: '50%', background: 'rgba(216, 158, 0, 0.25)',
+              border: '2px solid #d89e00', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              margin: '0 auto 1.25rem', color: '#ffda6b'
+            }}>
+              <Pause size={38} />
+            </div>
+            <h1 style={{ fontSize: 'clamp(1.6rem, 5vw, 2.2rem)', fontWeight: '900', marginBottom: '0.5rem' }}>
+              Quiz Paused
+            </h1>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', lineHeight: '1.5', marginBottom: '1.5rem' }}>
+              All participant scores and answers have been saved safely. Resume now, finish with current scores, or exit to your dashboard and continue later.
+            </p>
+            {pausedInfo && (
+              <div style={{ background: 'rgba(255,255,255,0.07)', padding: '0.85rem', borderRadius: '10px', marginBottom: '1.5rem', fontSize: '0.9rem' }}>
+                PIN: <strong style={{ color: '#ffda6b' }}>{session.pin}</strong> • Slide{' '}
+                <strong>{Math.max(1, (pausedInfo.currentQIndex ?? 0) + 1)}</strong> of <strong>{pausedInfo.totalQuestions || session.totalQuestions}</strong>
+              </div>
+            )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <button onClick={handleResumeQuiz} className="btn btn-primary" style={{ width: '100%', padding: '0.85rem' }}>
+                <Play size={18} fill="#25076b" /> Resume Quiz
+              </button>
+              <button onClick={handleStopQuizEarly} className="btn btn-danger" style={{ width: '100%', padding: '0.8rem' }}>
+                <StopCircle size={18} /> Stop Quiz & Show Final Results
+              </button>
+              <button onClick={() => { window.location.hash = '#/admin'; }} className="btn btn-secondary" style={{ width: '100%', padding: '0.8rem' }}>
+                Save & Back to Dashboard (Continue Later)
+              </button>
+            </div>
           </div>
         </main>
 

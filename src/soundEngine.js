@@ -4,9 +4,9 @@
 class SoundEngine {
   constructor() {
     this.ctx = null;
-    this.muted = (localStorage.getItem('skillsift_muted') || localStorage.getItem('kahoot_muted')) === 'true';
-    this.bgInterval = null;
-    this.bgPlaying = false;
+    // All sounds default to OFF (muted) unless explicitly unmuted by user
+    const saved = localStorage.getItem('skillsift_muted');
+    this.muted = saved === null ? true : saved === 'true';
   }
 
   init() {
@@ -27,10 +27,7 @@ class SoundEngine {
 
   toggleMute() {
     this.muted = !this.muted;
-    localStorage.setItem('skillsift_muted', this.muted);
-    if (this.muted && this.bgPlaying) {
-      this.stopLobbyMusic();
-    }
+    localStorage.setItem('skillsift_muted', String(this.muted));
     return this.muted;
   }
 
@@ -142,31 +139,6 @@ class SoundEngine {
         }, delay);
       });
     } catch (e) {}
-  }
-
-  startLobbyMusic() {
-    if (this.muted || this.bgPlaying) return;
-    this.init();
-    if (!this.ctx) return;
-
-    this.bgPlaying = true;
-    const notes = [261.63, 329.63, 392.00, 523.25, 392.00, 329.63];
-    let step = 0;
-
-    this.bgInterval = setInterval(() => {
-      if (this.muted || !this.bgPlaying) return;
-      const freq = notes[step % notes.length];
-      this.playTone(freq, 'sine', 0.12, 0.05);
-      step++;
-    }, 400);
-  }
-
-  stopLobbyMusic() {
-    if (this.bgInterval) {
-      clearInterval(this.bgInterval);
-      this.bgInterval = null;
-    }
-    this.bgPlaying = false;
   }
 }
 

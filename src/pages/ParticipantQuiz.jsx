@@ -18,7 +18,8 @@ import {
   RefreshCw,
   Award,
   KeyRound,
-  ArrowRight
+  ArrowRight,
+  PauseCircle
 } from 'lucide-react';
 
 const SHAPES = [
@@ -63,6 +64,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
   const [selectedOptionId, setSelectedOptionId] = useState(null);
   const [resultData, setResultData] = useState(null);
   const [leaderboardData, setLeaderboardData] = useState(null);
+  const [myRank, setMyRank] = useState(null);
   const [podiumData, setPodiumData] = useState(null);
   const [lobbyCount, setLobbyCount] = useState(1);
 
@@ -167,6 +169,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
       }
       if (res.resultData) setResultData(res.resultData);
       if (res.leaderboardData) setLeaderboardData(res.leaderboardData);
+      if (res.myRank) setMyRank(res.myRank);
       if (res.podiumData) setPodiumData(res.podiumData);
     };
 
@@ -277,7 +280,14 @@ export default function ParticipantQuiz({ initialPin = '' }) {
       clearLocalTimer();
       setGameState('leaderboard');
       setLeaderboardData(data.leaderboard);
+      if (data.myRank) setMyRank(data.myRank);
       sound.playSelect();
+    });
+
+    socket.on('game-paused', () => {
+      clearLocalTimer();
+      setGameState('paused');
+      sound.playTick();
     });
 
     socket.on('game-podium', (data) => {
@@ -381,6 +391,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
         }
         if (res.resultData) setResultData(res.resultData);
         if (res.leaderboardData) setLeaderboardData(res.leaderboardData);
+        if (res.myRank) setMyRank(res.myRank);
         if (res.podiumData) setPodiumData(res.podiumData);
         sound.playSelect();
       } else {
@@ -920,9 +931,11 @@ export default function ParticipantQuiz({ initialPin = '' }) {
   }
 
   // ==========================================
-  // RENDER: 8. LEADERBOARD
+  // RENDER: 8. LEADERBOARD (TOP 5 + OWN RANK)
   // ==========================================
   if (gameState === 'leaderboard') {
+    const inTop5 = (leaderboardData || []).some(p => p.id === joinedPlayer?.id);
+
     return (
       <div className="app-container">
         <header className="navbar">
@@ -933,9 +946,9 @@ export default function ParticipantQuiz({ initialPin = '' }) {
           <SoundToggle />
         </header>
 
-        <main style={{ flex: 1, padding: '2rem 1.5rem', maxWidth: '600px', width: '100%', margin: '0 auto' }}>
-          <h2 style={{ fontSize: '1.8rem', fontWeight: '900', textAlign: 'center', marginBottom: '1.5rem' }}>
-            Top Scorers
+        <main style={{ flex: 1, padding: '1.5rem 1rem', maxWidth: '600px', width: '100%', margin: '0 auto' }}>
+          <h2 style={{ fontSize: 'clamp(1.4rem, 4.5vw, 1.8rem)', fontWeight: '900', textAlign: 'center', marginBottom: '1.25rem' }}>
+            Top 5 Scorers
           </h2>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
@@ -954,16 +967,16 @@ export default function ParticipantQuiz({ initialPin = '' }) {
                     background: isMe ? 'rgba(255, 218, 107, 0.15)' : 'rgba(255,255,255,0.06)'
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                    <span style={{ fontSize: '1.2rem', fontWeight: '900', width: '28px' }}>
-                      #{idx + 1}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', minWidth: 0 }}>
+                    <span style={{ fontSize: '1.2rem', fontWeight: '900', width: '32px', flexShrink: 0 }}>
+                      #{p.rank || idx + 1}
                     </span>
-                    <span style={{ fontSize: '1.1rem', fontWeight: '800' }}>
+                    <span style={{ fontSize: '1.1rem', fontWeight: '800', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {p.nickname} {isMe && '(You)'}
                     </span>
                   </div>
 
-                  <div style={{ fontSize: '1.2rem', fontWeight: '900', color: '#ffda6b' }}>
+                  <div style={{ fontSize: '1.15rem', fontWeight: '900', color: '#ffda6b', flexShrink: 0 }}>
                     {p.score} pts
                   </div>
                 </div>
@@ -971,10 +984,71 @@ export default function ParticipantQuiz({ initialPin = '' }) {
             })}
           </div>
 
+          {myRank && !inTop5 && (
+            <div style={{ marginTop: '1.25rem' }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: '800', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '0.4rem', textAlign: 'center' }}>
+                Your Position
+              </div>
+              <div
+                className="glass-panel"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '1rem 1.25rem',
+                  border: '2px solid #ffda6b',
+                  background: 'rgba(255, 218, 107, 0.18)'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', minWidth: 0 }}>
+                  <span style={{ fontSize: '1.2rem', fontWeight: '900', color: '#ffda6b', flexShrink: 0 }}>
+                    #{myRank.rank || '-'}
+                  </span>
+                  <span style={{ fontSize: '1.1rem', fontWeight: '800', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {myRank.nickname} (You)
+                  </span>
+                </div>
+                <div style={{ fontSize: '1.15rem', fontWeight: '900', color: '#ffda6b', flexShrink: 0 }}>
+                  {myRank.score} pts
+                </div>
+              </div>
+            </div>
+          )}
+
           <div style={{ textAlign: 'center', marginTop: '2rem', color: 'var(--text-muted)' }}>
             Next question starting soon...
           </div>
         </main>
+      </div>
+    );
+  }
+
+  // ==========================================
+  // RENDER: 8.5 QUIZ PAUSED BY HOST
+  // ==========================================
+  if (gameState === 'paused') {
+    return (
+      <div className="app-container" style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '1.25rem' }}>
+        <div className="glass-panel animate-pop modal-panel" style={{ maxWidth: '460px', width: '100%' }}>
+          <div style={{
+            width: '78px', height: '78px', borderRadius: '50%', background: 'rgba(216, 158, 0, 0.25)',
+            border: '2px solid #d89e00', display: 'flex', alignItems: 'center', justifyContent: 'center',
+            margin: '0 auto 1.25rem', color: '#ffda6b'
+          }}>
+            <PauseCircle size={42} />
+          </div>
+          <h2 style={{ fontSize: 'clamp(1.5rem, 5vw, 2rem)', fontWeight: '900', marginBottom: '0.5rem' }}>
+            Quiz Paused
+          </h2>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', lineHeight: '1.5', marginBottom: '1.25rem' }}>
+            The host has paused the quiz. Your progress and score are safely saved — stay on this screen to continue!
+          </p>
+          {myRank && (
+            <div style={{ background: 'rgba(255,255,255,0.08)', padding: '0.75rem', borderRadius: '10px', fontSize: '0.95rem', fontWeight: '700' }}>
+              {joinedPlayer?.nickname} • Current Score: <strong style={{ color: '#ffda6b' }}>{myRank.score} pts</strong>
+            </div>
+          )}
+        </div>
       </div>
     );
   }
