@@ -364,6 +364,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
       clearLocalTimer();
       console.log('Kicked from game:', data);
       clearActivePlayerStorage();
+      setNickname('');
       setGameState('kicked');
       setJoinedPlayer(null);
       sound.playWrong();
