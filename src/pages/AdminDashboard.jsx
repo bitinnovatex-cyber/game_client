@@ -58,9 +58,9 @@ export default function AdminDashboard() {
   useEffect(() => {
     fetchQuizzes();
     fetchHistory();
-    fetchEmailStatus();
     if (isSuperAdmin) {
       fetchUsers();
+      fetchEmailStatus();
     }
   }, [isSuperAdmin]);
 
@@ -326,13 +326,15 @@ export default function AdminDashboard() {
             <FileText size={18} /> Reports & History ({safeHistory.length})
           </button>
 
-          <button
-            onClick={() => { setActiveTab('email'); sound.playTick(); }}
-            className={`btn ${activeTab === 'email' ? 'btn-primary' : 'btn-secondary'}`}
-            style={{ padding: '0.65rem 1.5rem' }}
-          >
-            <Mail size={18} /> Email Service
-          </button>
+          {isSuperAdmin && (
+            <button
+              onClick={() => { setActiveTab('email'); sound.playTick(); }}
+              className={`btn ${activeTab === 'email' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ padding: '0.65rem 1.5rem' }}
+            >
+              <Mail size={18} /> Email Service
+            </button>
+          )}
 
           {!isSuperAdmin && (
             <div style={{ marginLeft: 'auto' }}>
@@ -633,9 +635,9 @@ export default function AdminDashboard() {
           </div>
         )}
         {/* ===================================== */}
-        {/* TAB 3: ADMIN EMAIL SERVICE */}
+        {/* TAB 3: SUPER ADMIN EMAIL SERVICE */}
         {/* ===================================== */}
-        {activeTab === 'email' && (
+        {isSuperAdmin && activeTab === 'email' && (
           <div style={{ maxWidth: '780px', margin: '0 auto' }}>
             <div className="glass-panel" style={{ padding: '1.25rem 1.5rem', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -788,7 +790,7 @@ export default function AdminDashboard() {
               </button>
             </div>
 
-            {emailStatus.configured && (
+            {isSuperAdmin && emailStatus.configured && (
               <form onSubmit={handleSendReportEmail} style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '1rem', padding: '0.75rem 1rem', background: 'rgba(255,255,255,0.05)', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.1)' }}>
                 <Mail size={16} color="#ffda6b" />
                 <input
