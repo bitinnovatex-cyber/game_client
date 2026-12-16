@@ -316,21 +316,25 @@ export default function AdminHostLive({ sessionId }) {
 
   // Host Controls
   const handleStartQuiz = () => {
+    if (!socketRef.current) return;
     sound.playSelect();
     socketRef.current.emit('host-start-quiz', { sessionId });
   };
 
   const handleNextQuestion = () => {
+    if (!socketRef.current) return;
     sound.playSelect();
     socketRef.current.emit('host-next-question', { sessionId });
   };
 
   const handleSkipQuestion = () => {
+    if (!socketRef.current) return;
     sound.playTick();
     socketRef.current.emit('host-skip-question', { sessionId });
   };
 
   const handleShowLeaderboard = () => {
+    if (!socketRef.current) return;
     sound.playSelect();
     socketRef.current.emit('host-show-leaderboard', { sessionId });
   };
