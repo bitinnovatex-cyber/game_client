@@ -393,6 +393,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
 
     return () => {
       clearLocalTimer();
+      socket.emit('leave-session');
       socket.off('connect', handleConnect);
       socket.off('lobby-update');
       socket.off('question-intro');

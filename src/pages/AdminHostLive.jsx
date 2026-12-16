@@ -118,9 +118,22 @@ export default function AdminHostLive({ sessionId }) {
   };
 
   useEffect(() => {
+    clearLocalTimer();
+    setSession(null);
+    setGameState('lobby');
+    setPlayers([]);
+    setCurrentQuestion(null);
+    setResultData(null);
+    setLeaderboard([]);
+    setPodiumData(null);
+    setPausedInfo(null);
+    setIsLocked(false);
+
     sound.init();
     const socket = getSocket();
     socketRef.current = socket;
+
+    const isForThisSession = (data) => !data?.sessionId || data.sessionId === sessionId;
 
     const handleConnect = () => {
       // Join room as Host (also runs on reconnect so host never loses room membership)
@@ -166,6 +179,7 @@ export default function AdminHostLive({ sessionId }) {
     }
 
     socket.on('lobby-update', (data) => {
+      if (!isForThisSession(data)) return;
       if (data.players) {
         setPlayers(data.players);
       }
@@ -177,6 +191,7 @@ export default function AdminHostLive({ sessionId }) {
     });
 
     socket.on('question-intro', (data) => {
+      if (!isForThisSession(data)) return;
       clearLocalTimer();
       setGameState('intro');
       setCurrentQuestion(data);
@@ -190,6 +205,7 @@ export default function AdminHostLive({ sessionId }) {
     });
 
     socket.on('question-start', (data) => {
+      if (!isForThisSession(data)) return;
       clearLocalTimer();
       setGameState('question');
       setCurrentQuestion(data);
@@ -216,6 +232,7 @@ export default function AdminHostLive({ sessionId }) {
     });
 
     socket.on('timer-tick', (data) => {
+      if (!isForThisSession(data)) return;
       // Server synchronization
       setTimeLeft(data.timeLeft);
       if (data.answeredCount !== undefined) {
@@ -227,10 +244,12 @@ export default function AdminHostLive({ sessionId }) {
     });
 
     socket.on('answer-count-update', (data) => {
+      if (!isForThisSession(data)) return;
       setAnsweredCount(data.answeredCount);
     });
 
     socket.on('question-result', (data) => {
+      if (!isForThisSession(data)) return;
       clearLocalTimer();
       setGameState('result');
       setResultData(data);
@@ -238,6 +257,7 @@ export default function AdminHostLive({ sessionId }) {
     });
 
     socket.on('show-leaderboard', (data) => {
+      if (!isForThisSession(data)) return;
       clearLocalTimer();
       setGameState('leaderboard');
       setLeaderboard(data.leaderboard || []);
@@ -246,6 +266,7 @@ export default function AdminHostLive({ sessionId }) {
     });
 
     socket.on('game-podium', (data) => {
+      if (!isForThisSession(data)) return;
       clearLocalTimer();
       setGameState('podium');
       setPodiumData(data);
@@ -258,6 +279,7 @@ export default function AdminHostLive({ sessionId }) {
     });
 
     socket.on('game-paused', (data) => {
+      if (!isForThisSession(data)) return;
       clearLocalTimer();
       setPausedInfo(data);
       setGameState('paused');
@@ -267,13 +289,15 @@ export default function AdminHostLive({ sessionId }) {
       setIsLocked(!!data.isLocked);
     });
 
-    socket.on('game-ended', () => {
+    socket.on('game-ended', (data) => {
+      if (!isForThisSession(data)) return;
       clearLocalTimer();
       window.location.hash = '#/admin';
     });
 
     return () => {
       clearLocalTimer();
+      socket.emit('leave-session');
       socket.off('connect', handleConnect);
       socket.off('lobby-update');
       socket.off('question-intro');
