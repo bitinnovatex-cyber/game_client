@@ -118,13 +118,17 @@ export default function AdminHostLive({ sessionId }) {
   };
 
   useEffect(() => {
+    let cancelled = false;
     clearLocalTimer();
     setSession(null);
     setGameState('lobby');
     setPlayers([]);
     setCurrentQuestion(null);
+    setTimeLeft(0);
+    setAnsweredCount(0);
     setResultData(null);
     setLeaderboard([]);
+    setIsLastQuestion(false);
     setPodiumData(null);
     setPausedInfo(null);
     setIsLocked(false);
@@ -135,87 +139,11 @@ export default function AdminHostLive({ sessionId }) {
 
     const isForThisSession = (data) => !data?.sessionId || data.sessionId === sessionId;
 
-    const handleConnect = () => {
-      // Join room as Host (also runs on reconnect so host never loses room membership)
-      socket.emit('host-join', { sessionId, token: getToken() }, (res) => {
-        if (res && res.success) {
-          setSession(res.game);
-          setPlayers(res.game.players || []);
-          setGameState(res.game.state || 'lobby');
-          setIsLocked(!!res.game.isLocked);
-          if (res.game.state === 'paused') {
-            setPausedInfo({
-              pausedFromState: res.game.pausedFromState,
-              currentQIndex: res.game.currentQIndex,
-              totalQuestions: res.game.totalQuestions,
-              timeLeft: res.game.timeLeft
-            });
-          }
-          if (res.game.currentQuestion) {
-            setCurrentQuestion(res.game.currentQuestion);
-            setTimeLeft(res.game.timeLeft || 0);
-            setAnsweredCount(res.game.answeredCount || 0);
-          }
-          if (res.game.resultData) {
-            setResultData(res.game.resultData);
-          }
-          if (res.game.leaderboard && res.game.leaderboard.length > 0) {
-            setLeaderboard(res.game.leaderboard);
-            setIsLastQuestion(!!res.game.isLastQuestion);
-          }
-          if (res.game.podiumData) {
-            setPodiumData(res.game.podiumData);
-          }
-        } else {
-          alert(res?.error || 'Could not connect to session as host');
-          window.location.hash = '#/admin';
-        }
-      });
-    };
-
-    socket.on('connect', handleConnect);
-    if (socket.connected) {
-      handleConnect();
-    }
-
-    socket.on('lobby-update', (data) => {
-      if (!isForThisSession(data)) return;
-      if (data.players) {
-        setPlayers(data.players);
-      }
-      setSession(prev => prev ? ({
-        ...prev,
-        pin: data.pin || prev.pin,
-        title: data.quizTitle || prev.title
-      }) : prev);
-    });
-
-    socket.on('question-intro', (data) => {
-      if (!isForThisSession(data)) return;
+    const startCountdownTimer = (qData, fallbackTimeLeft = 0) => {
       clearLocalTimer();
-      setGameState('intro');
-      setCurrentQuestion(data);
-      setAnsweredCount(0);
-      setResultData(null);
-      sound.playSelect();
-    });
-
-    socket.on('intro-tick', () => {
-      sound.playTick();
-    });
-
-    socket.on('question-start', (data) => {
-      if (!isForThisSession(data)) return;
-      clearLocalTimer();
-      setGameState('question');
-      setCurrentQuestion(data);
-      setTimeLeft(data.timeLimit);
-      setAnsweredCount(0);
-      sound.playSelect();
-
-      // High-precision local timer guarantees countdown never freezes at 5 if packets lag
-      const startTime = data.qStartTime || Date.now();
-      const endTime = startTime + (data.timeLimit * 1000);
+      const limit = qData?.timeLimit ?? fallbackTimeLeft ?? 20;
+      const startTime = qData?.qStartTime || Date.now();
+      const endTime = startTime + (limit * 1000);
 
       localTimerRef.current = setInterval(() => {
         const remaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
@@ -229,11 +157,89 @@ export default function AdminHostLive({ sessionId }) {
           clearLocalTimer();
         }
       }, 1000);
-    });
+    };
 
-    socket.on('timer-tick', (data) => {
+    const handleConnect = () => {
+      // Join room as Host (also runs on reconnect so host never loses room membership)
+      socket.emit('host-join', { sessionId, token: getToken() }, (res) => {
+        if (cancelled) return;
+        if (res && res.success) {
+          setSession(res.game);
+          setPlayers(res.game.players || []);
+          setGameState(res.game.state || 'lobby');
+          setIsLocked(!!res.game.isLocked);
+          setIsLastQuestion(!!res.game.isLastQuestion);
+          if (res.game.state === 'paused') {
+            setPausedInfo({
+              pausedFromState: res.game.pausedFromState,
+              currentQIndex: res.game.currentQIndex,
+              totalQuestions: res.game.totalQuestions,
+              timeLeft: res.game.timeLeft
+            });
+          }
+          if (res.game.currentQuestion) {
+            setCurrentQuestion(res.game.currentQuestion);
+            setTimeLeft(res.game.timeLeft || 0);
+            setAnsweredCount(res.game.answeredCount || 0);
+            if (res.game.state === 'question') {
+              startCountdownTimer({ ...res.game.currentQuestion, qStartTime: Date.now(), timeLimit: res.game.timeLeft || 0 }, res.game.timeLeft);
+            }
+          }
+          if (res.game.resultData) {
+            setResultData(res.game.resultData);
+          }
+          if (Array.isArray(res.game.leaderboard)) {
+            setLeaderboard(res.game.leaderboard);
+          }
+          if (res.game.podiumData) {
+            setPodiumData(res.game.podiumData);
+          }
+        } else {
+          alert(res?.error || 'Could not connect to session as host');
+          window.location.hash = '#/admin';
+        }
+      });
+    };
+
+    const onLobbyUpdate = (data) => {
       if (!isForThisSession(data)) return;
-      // Server synchronization
+      if (data.players) {
+        setPlayers(data.players);
+      }
+      setSession(prev => prev ? ({
+        ...prev,
+        pin: data.pin || prev.pin,
+        title: data.quizTitle || prev.title
+      }) : prev);
+    };
+
+    const onQuestionIntro = (data) => {
+      if (!isForThisSession(data)) return;
+      clearLocalTimer();
+      setGameState('intro');
+      setCurrentQuestion(data);
+      setAnsweredCount(0);
+      setResultData(null);
+      sound.playSelect();
+    };
+
+    const onIntroTick = () => {
+      sound.playTick();
+    };
+
+    const onQuestionStart = (data) => {
+      if (!isForThisSession(data)) return;
+      clearLocalTimer();
+      setGameState('question');
+      setCurrentQuestion(data);
+      setTimeLeft(data.timeLimit);
+      setAnsweredCount(0);
+      sound.playSelect();
+      startCountdownTimer(data, data.timeLimit);
+    };
+
+    const onTimerTick = (data) => {
+      if (!isForThisSession(data)) return;
       setTimeLeft(data.timeLeft);
       if (data.answeredCount !== undefined) {
         setAnsweredCount(data.answeredCount);
@@ -241,31 +247,31 @@ export default function AdminHostLive({ sessionId }) {
       if (data.timeLeft <= 0) {
         clearLocalTimer();
       }
-    });
+    };
 
-    socket.on('answer-count-update', (data) => {
+    const onAnswerCountUpdate = (data) => {
       if (!isForThisSession(data)) return;
       setAnsweredCount(data.answeredCount);
-    });
+    };
 
-    socket.on('question-result', (data) => {
+    const onQuestionResult = (data) => {
       if (!isForThisSession(data)) return;
       clearLocalTimer();
       setGameState('result');
       setResultData(data);
       sound.playCorrect();
-    });
+    };
 
-    socket.on('show-leaderboard', (data) => {
+    const onShowLeaderboard = (data) => {
       if (!isForThisSession(data)) return;
       clearLocalTimer();
       setGameState('leaderboard');
       setLeaderboard(data.leaderboard || []);
       setIsLastQuestion(!!data.isLastQuestion);
       sound.playSelect();
-    });
+    };
 
-    socket.on('game-podium', (data) => {
+    const onGamePodium = (data) => {
       if (!isForThisSession(data)) return;
       clearLocalTimer();
       setGameState('podium');
@@ -276,41 +282,61 @@ export default function AdminHostLive({ sessionId }) {
         spread: 100,
         origin: { y: 0.6 }
       });
-    });
+    };
 
-    socket.on('game-paused', (data) => {
+    const onGamePaused = (data) => {
       if (!isForThisSession(data)) return;
       clearLocalTimer();
       setPausedInfo(data);
       setGameState('paused');
-    });
+    };
 
-    socket.on('lobby-lock-update', (data) => {
+    const onLobbyLockUpdate = (data) => {
+      if (!isForThisSession(data)) return;
       setIsLocked(!!data.isLocked);
-    });
+    };
 
-    socket.on('game-ended', (data) => {
+    const onGameEnded = (data) => {
       if (!isForThisSession(data)) return;
       clearLocalTimer();
       window.location.hash = '#/admin';
-    });
+    };
+
+    socket.on('connect', handleConnect);
+    if (socket.connected) {
+      handleConnect();
+    }
+
+    socket.on('lobby-update', onLobbyUpdate);
+    socket.on('question-intro', onQuestionIntro);
+    socket.on('intro-tick', onIntroTick);
+    socket.on('question-start', onQuestionStart);
+    socket.on('timer-tick', onTimerTick);
+    socket.on('answer-count-update', onAnswerCountUpdate);
+    socket.on('question-result', onQuestionResult);
+    socket.on('show-leaderboard', onShowLeaderboard);
+    socket.on('game-podium', onGamePodium);
+    socket.on('game-paused', onGamePaused);
+    socket.on('lobby-lock-update', onLobbyLockUpdate);
+    socket.on('game-ended', onGameEnded);
 
     return () => {
+      cancelled = true;
       clearLocalTimer();
       socket.emit('leave-session');
       socket.off('connect', handleConnect);
-      socket.off('lobby-update');
-      socket.off('question-intro');
-      socket.off('intro-tick');
-      socket.off('question-start');
-      socket.off('timer-tick');
-      socket.off('answer-count-update');
-      socket.off('question-result');
-      socket.off('show-leaderboard');
-      socket.off('game-podium');
-      socket.off('game-paused');
-      socket.off('lobby-lock-update');
-      socket.off('game-ended');
+      socket.off('lobby-update', onLobbyUpdate);
+      socket.off('question-intro', onQuestionIntro);
+      socket.off('intro-tick', onIntroTick);
+      socket.off('question-start', onQuestionStart);
+      socket.off('timer-tick', onTimerTick);
+      socket.off('answer-count-update', onAnswerCountUpdate);
+      socket.off('question-result', onQuestionResult);
+      socket.off('show-leaderboard', onShowLeaderboard);
+      socket.off('game-podium', onGamePodium);
+      socket.off('game-paused', onGamePaused);
+      socket.off('lobby-lock-update', onLobbyLockUpdate);
+      socket.off('game-ended', onGameEnded);
     };
   }, [sessionId]);
 
@@ -767,18 +793,24 @@ export default function AdminHostLive({ sessionId }) {
         <footer style={{
           padding: '1rem 1.5rem',
           display: 'flex',
-          justifyContent: 'flex-end',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '0.75rem',
           background: 'rgba(0,0,0,0.3)',
           borderTop: '1px solid var(--card-border)'
         }}>
+          <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>
+            {players.length === 0
+              ? 'Waiting for students to join (or start now and let late joiners scan the QR code).'
+              : `${players.length} participant${players.length === 1 ? '' : 's'} ready • ${session.totalQuestions || 0} question${(session.totalQuestions || 0) === 1 ? '' : 's'}`}
+          </span>
           <button
             onClick={handleStartQuiz}
-            disabled={players.length === 0}
             className="btn btn-primary"
             style={{
               fontSize: 'clamp(1.05rem, 3.5vw, 1.4rem)',
-              padding: '0.85rem 2rem',
-              opacity: players.length === 0 ? 0.6 : 1
+              padding: '0.85rem 2rem'
             }}
           >
             <Play size={24} fill="#25076b" /> Start Quiz
@@ -799,7 +831,7 @@ export default function AdminHostLive({ sessionId }) {
       <div className="app-container" style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '1.5rem' }}>
         <div className="animate-pop">
           <div style={{ fontSize: 'clamp(1rem, 3vw, 1.4rem)', fontWeight: '800', color: '#ffda6b', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '1rem' }}>
-            Question {currentQuestion?.questionIndex + 1} of {currentQuestion?.totalQuestions}
+            Question {(currentQuestion?.questionIndex ?? 0) + 1} of {currentQuestion?.totalQuestions || session.totalQuestions || 1}
           </div>
           <h1 style={{ fontSize: 'clamp(1.75rem, 6vw, 3.5rem)', fontWeight: '900', maxWidth: '850px', lineHeight: '1.3' }}>
             {currentQuestion?.questionText}
@@ -814,9 +846,8 @@ export default function AdminHostLive({ sessionId }) {
   // ==========================================
   // STAGE 3: LIVE QUESTION COUNTDOWN
   // ==========================================
-  if (gameState === 'question') {
-    const options = currentQuestion?.options || [];
-    const isTwoChoice = options.length === 2;
+  if (gameState === 'question' && currentQuestion) {
+    const options = currentQuestion.options || [];
 
     return (
       <div className="app-container">
@@ -824,7 +855,7 @@ export default function AdminHostLive({ sessionId }) {
         <header className="navbar">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <span style={{ fontSize: '1.15rem', fontWeight: '900' }}>
-              Q{currentQuestion.questionIndex + 1} / {currentQuestion.totalQuestions}
+              Question {(currentQuestion.questionIndex ?? 0) + 1} / {currentQuestion.totalQuestions || session.totalQuestions || 1}
             </span>
           </div>
 
@@ -850,8 +881,8 @@ export default function AdminHostLive({ sessionId }) {
               Answers: <strong>{answeredCount}</strong> / {players.length}
             </div>
 
-            <button onClick={handleSkipQuestion} className="btn btn-secondary" style={{ padding: '0.5rem 1rem', fontSize: '0.9rem' }}>
-              <SkipForward size={16} /> Skip Timer
+            <button onClick={handleSkipQuestion} className="btn btn-primary" style={{ padding: '0.5rem 1.15rem', fontSize: '0.9rem' }}>
+              <SkipForward size={16} /> Show Answer
             </button>
             <button onClick={handlePauseQuiz} className="btn btn-secondary" style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem', color: '#ffda6b' }}>
               <Pause size={15} /> Pause
@@ -910,7 +941,7 @@ export default function AdminHostLive({ sessionId }) {
 
               return (
                 <div
-                  key={opt.id}
+                  key={opt.id || idx}
                   className={`answer-card ${shapeObj.color}`}
                   style={{
                     padding: '1.25rem 1.5rem',
@@ -929,6 +960,25 @@ export default function AdminHostLive({ sessionId }) {
           </div>
         </main>
 
+        <footer style={{
+          padding: '0.85rem 1.5rem',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '0.75rem',
+          background: 'rgba(0,0,0,0.3)',
+          borderTop: '1px solid var(--card-border)'
+        }}>
+          <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>
+            Step 1 of 3: Question • Waiting for answers ({answeredCount}/{players.length})
+          </span>
+          <button onClick={handleSkipQuestion} className="btn btn-primary" style={{ padding: '0.65rem 1.65rem', fontSize: '1.05rem' }}>
+            <SkipForward size={18} />
+            <span>Skip Timer & Show Answer</span>
+          </button>
+        </footer>
+
         {renderPlayerModal()}
         {renderQrModal()}
       </div>
@@ -936,7 +986,7 @@ export default function AdminHostLive({ sessionId }) {
   }
 
   // ==========================================
-  // STAGE 4: QUESTION RESULT REVEAL (BAR CHART)
+  // STAGE 4: QUESTION ANSWER REVEAL (BAR CHART)
   // ==========================================
   if (gameState === 'result' && resultData) {
     const stats = resultData.answerStats || [0, 0, 0, 0];
@@ -948,7 +998,7 @@ export default function AdminHostLive({ sessionId }) {
       <div className="app-container">
         <header className="navbar">
           <div style={{ fontSize: '1.15rem', fontWeight: '900' }}>
-            Question {resultData.questionIndex + 1} Results
+            Question {(resultData.questionIndex ?? 0) + 1} Answer
           </div>
 
           <div className="navbar-actions">
@@ -966,7 +1016,7 @@ export default function AdminHostLive({ sessionId }) {
               <StopCircle size={15} /> Stop Quiz
             </button>
             <button onClick={handleShowLeaderboard} className="btn btn-primary" style={{ padding: '0.65rem 1.75rem', fontSize: '1.1rem' }}>
-              <span>Show Leaderboard</span>
+              <span>Show Scoreboard</span>
               <ArrowRight size={20} />
             </button>
             <SoundToggle />
@@ -1069,6 +1119,25 @@ export default function AdminHostLive({ sessionId }) {
           </div>
         </main>
 
+        <footer style={{
+          padding: '0.85rem 1.5rem',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '0.75rem',
+          background: 'rgba(0,0,0,0.3)',
+          borderTop: '1px solid var(--card-border)'
+        }}>
+          <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>
+            Step 2 of 3: Answer Reveal • Next: Scoreboard
+          </span>
+          <button onClick={handleShowLeaderboard} className="btn btn-primary" style={{ padding: '0.65rem 1.75rem', fontSize: '1.1rem' }}>
+            <span>Show Scoreboard</span>
+            <ArrowRight size={20} />
+          </button>
+        </footer>
+
         {renderPlayerModal()}
         {renderQrModal()}
       </div>
@@ -1076,14 +1145,17 @@ export default function AdminHostLive({ sessionId }) {
   }
 
   // ==========================================
-  // STAGE 5: SCOREBOARD / LEADERBOARD
+  // STAGE 5: SCOREBOARD (BETWEEN QUESTIONS)
   // ==========================================
   if (gameState === 'leaderboard') {
+    const qNum = (currentQuestion?.questionIndex ?? resultData?.questionIndex ?? 0) + 1;
+    const totalQ = currentQuestion?.totalQuestions || session.totalQuestions || 1;
+
     return (
       <div className="app-container">
         <header className="navbar">
           <div style={{ fontSize: '1.15rem', fontWeight: '900' }}>
-            Scoreboard
+            Scoreboard • Q{qNum} / {totalQ}
           </div>
 
           <div className="navbar-actions">
@@ -1102,7 +1174,7 @@ export default function AdminHostLive({ sessionId }) {
             </button>
             {isLastQuestion ? (
               <button onClick={handleShowPodium} className="btn btn-primary" style={{ padding: '0.65rem 2rem', fontSize: '1.15rem' }}>
-                <Trophy size={20} /> Final Podium
+                <Trophy size={20} /> Show Final Leaderboard
               </button>
             ) : (
               <button onClick={handleNextQuestion} className="btn btn-primary" style={{ padding: '0.65rem 2rem', fontSize: '1.15rem' }}>
@@ -1115,49 +1187,85 @@ export default function AdminHostLive({ sessionId }) {
         </header>
 
         <main style={{ flex: 1, padding: '1.25rem', maxWidth: '800px', width: '100%', margin: '0 auto' }}>
-          <h1 style={{ fontSize: 'clamp(1.75rem, 5vw, 2.5rem)', fontWeight: '900', textAlign: 'center', marginBottom: '1.5rem' }}>
-            Top 5 Leaderboard
+          <h1 style={{ fontSize: 'clamp(1.75rem, 5vw, 2.5rem)', fontWeight: '900', textAlign: 'center', marginBottom: '0.35rem' }}>
+            Scoreboard
           </h1>
+          <p style={{ textAlign: 'center', color: 'var(--text-muted)', marginBottom: '1.5rem', fontSize: '0.95rem' }}>
+            {isLastQuestion ? 'All questions complete — ready for Final Leaderboard!' : `Top standings after Question ${qNum} of ${totalQ}`}
+          </p>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            {leaderboard.map((p, idx) => (
-              <div
-                key={p.id}
-                className="glass-panel animate-pop"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '1.25rem 2rem',
-                  border: idx === 0 ? '2px solid #ffd700' : '1px solid var(--card-border)'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
-                  <div style={{
-                    width: '42px', height: '42px', borderRadius: '50%',
-                    background: idx === 0 ? '#ffd700' : idx === 1 ? '#c0c0c0' : idx === 2 ? '#cd7f32' : 'rgba(255,255,255,0.2)',
-                    color: idx <= 2 ? '#111' : '#fff', fontWeight: '900', fontSize: '1.2rem',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center'
-                  }}>
-                    {idx + 1}
+          {leaderboard.length === 0 ? (
+            <div className="glass-panel" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+              No scores recorded yet.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              {leaderboard.map((p, idx) => (
+                <div
+                  key={p.id}
+                  className="glass-panel animate-pop"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '1.25rem 2rem',
+                    border: idx === 0 ? '2px solid #ffd700' : '1px solid var(--card-border)'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+                    <div style={{
+                      width: '42px', height: '42px', borderRadius: '50%',
+                      background: idx === 0 ? '#ffd700' : idx === 1 ? '#c0c0c0' : idx === 2 ? '#cd7f32' : 'rgba(255,255,255,0.2)',
+                      color: idx <= 2 ? '#111' : '#fff', fontWeight: '900', fontSize: '1.2rem',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center'
+                    }}>
+                      {idx + 1}
+                    </div>
+                    <span style={{ fontSize: '1.4rem', fontWeight: '800' }}>
+                      {p.nickname}
+                    </span>
                   </div>
-                  <span style={{ fontSize: '1.4rem', fontWeight: '800' }}>
-                    {p.nickname}
-                  </span>
-                </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
-                  {p.streak > 1 && (
-                    <span className="streak-badge"><Flame size={14} /> Streak {p.streak}</span>
-                  )}
-                  <span style={{ fontSize: '1.6rem', fontWeight: '900', color: '#ffda6b' }}>
-                    {p.score}
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+                    {p.streak > 1 && (
+                      <span className="streak-badge"><Flame size={14} /> Streak {p.streak}</span>
+                    )}
+                    <span style={{ fontSize: '1.6rem', fontWeight: '900', color: '#ffda6b' }}>
+                      {p.score}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </main>
+
+        <footer style={{
+          padding: '0.85rem 1.5rem',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '0.75rem',
+          background: 'rgba(0,0,0,0.3)',
+          borderTop: '1px solid var(--card-border)'
+        }}>
+          <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>
+            {isLastQuestion
+              ? 'All questions answered! View the final leaderboard & podium.'
+              : `Step 3 of 3: Scoreboard • ${totalQ - qNum} question${totalQ - qNum === 1 ? '' : 's'} remaining`}
+          </span>
+          {isLastQuestion ? (
+            <button onClick={handleShowPodium} className="btn btn-primary" style={{ padding: '0.65rem 2rem', fontSize: '1.15rem' }}>
+              <Trophy size={20} /> Show Final Leaderboard
+            </button>
+          ) : (
+            <button onClick={handleNextQuestion} className="btn btn-primary" style={{ padding: '0.65rem 2rem', fontSize: '1.15rem' }}>
+              <span>Next Question</span>
+              <ArrowRight size={20} />
+            </button>
+          )}
+        </footer>
 
         {renderPlayerModal()}
         {renderQrModal()}
@@ -1230,20 +1338,23 @@ export default function AdminHostLive({ sessionId }) {
   }
 
   // ==========================================
-  // STAGE 6: FINAL PODIUM (1ST, 2ND, 3RD)
+  // STAGE 6: FINAL LEADERBOARD & PODIUM
   // ==========================================
   if (gameState === 'podium' && podiumData) {
     const podium = podiumData.podium || [];
+    const finalList = Array.isArray(podiumData.leaderboard) && podiumData.leaderboard.length > 0
+      ? podiumData.leaderboard
+      : podium.map((p, idx) => ({ ...p, rank: idx + 1, streak: 0 }));
     const first = podium[0];
     const second = podium[1];
     const third = podium[2];
 
     return (
-      <div className="app-container" style={{ alignItems: 'center', justifyContent: 'space-between', padding: '1rem' }}>
+      <div className="app-container" style={{ alignItems: 'center', justifyContent: 'space-between', padding: '1rem', gap: '1.25rem' }}>
         <header className="navbar" style={{ width: '100%', borderRadius: '12px' }}>
           <div className="brand-logo">
             <span>PS SkillSift</span>
-            <span className="brand-badge">Podium</span>
+            <span className="brand-badge">Final Leaderboard</span>
           </div>
 
           <div className="navbar-actions">
@@ -1272,10 +1383,10 @@ export default function AdminHostLive({ sessionId }) {
 
         <div style={{ textAlign: 'center', padding: '0.5rem' }}>
           <h1 style={{ fontSize: 'clamp(1.75rem, 6vw, 3rem)', fontWeight: '900', marginBottom: '0.5rem', letterSpacing: '-0.5px' }}>
-            🎉 Championship Podium 🎉
+            🎉 Final Leaderboard & Podium 🎉
           </h1>
           <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(0.95rem, 3vw, 1.2rem)' }}>
-            {podiumData.quizTitle}
+            {podiumData.quizTitle} • {podiumData.totalPlayers} Total Players
           </p>
         </div>
 
@@ -1312,9 +1423,40 @@ export default function AdminHostLive({ sessionId }) {
           </div>
         </div>
 
-        <div style={{ textAlign: 'center', color: 'rgba(255,255,255,0.7)', fontSize: '1rem' }}>
-          Total Players Hosted: <strong>{podiumData.totalPlayers}</strong>
-        </div>
+        {/* Full Final Leaderboard */}
+        {finalList.length > 0 && (
+          <div className="glass-panel" style={{ width: '100%', maxWidth: '800px', padding: '1.25rem 1.5rem' }}>
+            <h2 style={{ fontSize: '1.2rem', fontWeight: '900', color: '#ffda6b', marginBottom: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Trophy size={18} /> Final Leaderboard
+            </h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', maxHeight: '300px', overflowY: 'auto' }}>
+              {finalList.map((p, idx) => (
+                <div
+                  key={p.id || idx}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '0.75rem 1rem',
+                    borderRadius: '10px',
+                    background: idx === 0 ? 'rgba(255, 215, 0, 0.16)' : 'rgba(255, 255, 255, 0.06)',
+                    border: idx === 0 ? '1px solid rgba(255, 215, 0, 0.5)' : '1px solid rgba(255, 255, 255, 0.1)'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                    <span style={{ fontWeight: '900', width: '32px', color: idx < 3 ? '#ffda6b' : '#fff' }}>
+                      #{p.rank || idx + 1}
+                    </span>
+                    <span style={{ fontWeight: '800', fontSize: '1.05rem' }}>{p.nickname}</span>
+                  </div>
+                  <span style={{ fontWeight: '900', color: '#ffda6b', fontSize: '1.1rem' }}>
+                    {p.score} pts
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {renderPlayerModal()}
         {renderQrModal()}
@@ -1322,5 +1464,9 @@ export default function AdminHostLive({ sessionId }) {
     );
   }
 
-  return null;
+  return (
+    <div className="app-container" style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '2rem' }}>
+      <p style={{ color: 'var(--text-muted)', fontSize: '1.15rem' }}>Synchronizing live quiz stage...</p>
+    </div>
+  );
 }

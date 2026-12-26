@@ -104,10 +104,18 @@ export default function SlideStudio({ quizId }) {
   // Slide mutations
   const updateCurrentSlide = (updates) => {
     setSlides(prev => {
+      if (activeSlideIndex < 0 || activeSlideIndex >= prev.length) return prev;
       const copy = [...prev];
       copy[activeSlideIndex] = { ...copy[activeSlideIndex], ...updates };
       return copy;
     });
+  };
+
+  const isBlankDefaultSlide = (slide) => {
+    if (!slide) return false;
+    const hasQuestion = Boolean(slide.question_text && slide.question_text.trim());
+    const hasOptionText = (slide.options || []).some(o => o.option_text && o.option_text.trim());
+    return !hasQuestion && !hasOptionText;
   };
 
   const handleAddSlide = () => {
@@ -210,9 +218,31 @@ export default function SlideStudio({ quizId }) {
   // Save Quiz to DB
   const handleSaveQuiz = async () => {
     if (!title.trim()) {
-      alert('Please provide a quiz title!');
+      setErrorMsg('Please provide a quiz title!');
       return;
     }
+
+    for (let i = 0; i < slides.length; i++) {
+      const s = slides[i];
+      if (!s.question_text || !s.question_text.trim()) {
+        setActiveSlideIndex(i);
+        setErrorMsg(`Slide ${i + 1} is missing a question. Please enter question text before saving.`);
+        return;
+      }
+      const nonEmptyOpts = (s.options || []).filter(o => o.option_text && o.option_text.trim());
+      if (nonEmptyOpts.length < 2) {
+        setActiveSlideIndex(i);
+        setErrorMsg(`Slide ${i + 1} needs at least 2 answer choices filled in.`);
+        return;
+      }
+      const hasCorrect = (s.options || []).some(o => o.is_correct && o.option_text && o.option_text.trim());
+      if (!hasCorrect) {
+        setActiveSlideIndex(i);
+        setErrorMsg(`Slide ${i + 1} must have at least one non-empty option marked as correct.`);
+        return;
+      }
+    }
+
     setSaving(true);
     setErrorMsg('');
     setSaveSuccess(false);
@@ -270,8 +300,12 @@ export default function SlideStudio({ quizId }) {
       });
 
       if (res.questions && res.questions.length > 0) {
-        // Append generated questions to slides
+        // Replace untouched initial blank slide, otherwise append generated questions
         setSlides(prev => {
+          if (prev.length === 1 && isBlankDefaultSlide(prev[0])) {
+            setActiveSlideIndex(0);
+            return [...res.questions];
+          }
           setActiveSlideIndex(prev.length);
           return [...prev, ...res.questions];
         });
@@ -383,6 +417,10 @@ export default function SlideStudio({ quizId }) {
       }
 
       setSlides(prev => {
+        if (prev.length === 1 && isBlankDefaultSlide(prev[0])) {
+          setActiveSlideIndex(0);
+          return [...imported];
+        }
         setActiveSlideIndex(prev.length);
         return [...prev, ...imported];
       });

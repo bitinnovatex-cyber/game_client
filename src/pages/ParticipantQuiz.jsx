@@ -66,6 +66,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
   const [selectedOptionId, setSelectedOptionId] = useState(null);
   const [resultData, setResultData] = useState(null);
   const [leaderboardData, setLeaderboardData] = useState(null);
+  const [isLastQuestion, setIsLastQuestion] = useState(false);
   const [myRank, setMyRank] = useState(null);
   const [podiumData, setPodiumData] = useState(null);
   const [lobbyCount, setLobbyCount] = useState(1);
@@ -80,6 +81,26 @@ export default function ParticipantQuiz({ initialPin = '' }) {
       clearInterval(localTimerRef.current);
       localTimerRef.current = null;
     }
+  };
+
+  const startQuestionTimer = (qData) => {
+    clearLocalTimer();
+    const timeLimit = qData?.timeLimit || 20;
+    const startTime = qData?.qStartTime || Date.now();
+    const endTime = startTime + (timeLimit * 1000);
+
+    localTimerRef.current = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
+      setTimeLeft(remaining);
+      if (remaining <= 5 && remaining > 0) {
+        sound.playHurryTick();
+      } else if (remaining > 5) {
+        sound.playTick();
+      }
+      if (remaining <= 0) {
+        clearLocalTimer();
+      }
+    }, 1000);
   };
 
   useEffect(() => {
@@ -159,30 +180,12 @@ export default function ParticipantQuiz({ initialPin = '' }) {
 
   // Setup Socket.io listeners
   useEffect(() => {
+    let cancelled = false;
     const socket = getSocket();
     socketRef.current = socket;
 
-    const startQuestionTimer = (qData) => {
-      clearLocalTimer();
-      const timeLimit = qData?.timeLimit || 20;
-      const startTime = qData?.qStartTime || Date.now();
-      const endTime = startTime + (timeLimit * 1000);
-
-      localTimerRef.current = setInterval(() => {
-        const remaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
-        setTimeLeft(remaining);
-        if (remaining <= 5 && remaining > 0) {
-          sound.playHurryTick();
-        } else if (remaining > 5) {
-          sound.playTick();
-        }
-        if (remaining <= 0) {
-          clearLocalTimer();
-        }
-      }, 1000);
-    };
-
     const applyJoinState = (res) => {
+      if (cancelled) return;
       if (res.gameState === 'podium' || res.gameState === 'finished') {
         clearActivePlayerStorage();
         setJoinedPlayer(null);
@@ -204,6 +207,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
         setLobbyCount(res.playerCount);
       }
       setGameState(res.gameState || 'lobby');
+      setIsLastQuestion(!!res.isLastQuestion);
       if (res.currentQuestion) {
         setCurrentQuestion(res.currentQuestion);
         setTimeLeft(res.timeLeft || 0);
@@ -230,6 +234,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
           playerId: saved.id,
           reconnectToken: saved.reconnectToken
         }, (res) => {
+          if (cancelled) return;
           if (res && res.success) {
             console.log('[Socket] Re-attached successfully:', res);
             applyJoinState(res);
@@ -244,12 +249,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
       }
     };
 
-    socket.on('connect', handleConnect);
-    if (socket.connected) {
-      handleConnect();
-    }
-
-    socket.on('lobby-update', (data) => {
+    const onLobbyUpdate = (data) => {
       if (data.playerCount !== undefined) {
         setLobbyCount(data.playerCount);
       } else if (Array.isArray(data.players)) {
@@ -258,62 +258,51 @@ export default function ParticipantQuiz({ initialPin = '' }) {
       if (data.quizTitle) {
         setActiveQuizInfo(prev => prev ? ({ ...prev, quizTitle: data.quizTitle }) : { quizTitle: data.quizTitle });
       }
-    });
+    };
 
-    socket.on('question-intro', (data) => {
+    const onQuestionIntro = (data) => {
       clearLocalTimer();
       setGameState('intro');
       setCurrentQuestion(data);
       setSelectedOptionId(null);
       setResultData(null);
+      setIsLastQuestion(false);
       sound.playSelect();
-    });
+    };
 
-    socket.on('intro-tick', () => {
+    const onIntroTick = () => {
       sound.playTick();
-    });
+    };
 
-    socket.on('question-start', (data) => {
+    const onQuestionStart = (data) => {
       clearLocalTimer();
-      setGameState('question');
+      const alreadyAnswered = Array.isArray(data.answeredPlayerIds) &&
+        joinedPlayerRef.current?.id &&
+        data.answeredPlayerIds.includes(joinedPlayerRef.current.id);
+      setGameState(alreadyAnswered ? 'answered' : 'question');
       setCurrentQuestion(data);
       setTimeLeft(data.timeLimit);
-      setSelectedOptionId(null);
+      if (!alreadyAnswered) {
+        setSelectedOptionId(null);
+      }
       setResultData(null);
       sound.playSelect();
+      startQuestionTimer(data);
+    };
 
-      // High-precision local countdown timer ensures timer never hangs even with high network latency
-      const startTime = data.qStartTime || Date.now();
-      const endTime = startTime + (data.timeLimit * 1000);
-
-      localTimerRef.current = setInterval(() => {
-        const remaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
-        setTimeLeft(remaining);
-        if (remaining <= 5 && remaining > 0) {
-          sound.playHurryTick();
-        } else if (remaining > 5) {
-          sound.playTick();
-        }
-        if (remaining <= 0) {
-          clearLocalTimer();
-        }
-      }, 1000);
-    });
-
-    socket.on('timer-tick', (data) => {
+    const onTimerTick = (data) => {
       setTimeLeft(data.timeLeft);
       if (data.timeLeft <= 0) {
         clearLocalTimer();
       }
-    });
+    };
 
-    // Room-wide result signal: immediately transition out of question countdown so screen never hangs at 5
-    socket.on('question-result', () => {
+    const onQuestionResult = () => {
       clearLocalTimer();
       setGameState(prev => (prev === 'question' || prev === 'answered') ? 'result' : prev);
-    });
+    };
 
-    socket.on('player-question-result', (data) => {
+    const onPlayerQuestionResult = (data) => {
       clearLocalTimer();
       setGameState('result');
       setResultData(data);
@@ -322,26 +311,25 @@ export default function ParticipantQuiz({ initialPin = '' }) {
       } else {
         sound.playWrong();
       }
-    });
+    };
 
-    socket.on('show-leaderboard', (data) => {
+    const onShowLeaderboard = (data) => {
       clearLocalTimer();
       setGameState('leaderboard');
       setLeaderboardData(data.leaderboard);
+      setIsLastQuestion(!!data.isLastQuestion);
       if (data.myRank) setMyRank(data.myRank);
       sound.playSelect();
-    });
+    };
 
-    socket.on('game-paused', () => {
+    const onGamePaused = () => {
       clearLocalTimer();
       setGameState('paused');
       sound.playTick();
-    });
+    };
 
-    socket.on('game-podium', (data) => {
+    const onGamePodium = (data) => {
       clearLocalTimer();
-      // Preserve player display info in memory for the podium view,
-      // while wiping localStorage immediately so any refresh starts clean at PIN entry.
       if (joinedPlayerRef.current) {
         setCompletedPlayer({
           id: joinedPlayerRef.current.id,
@@ -358,9 +346,9 @@ export default function ParticipantQuiz({ initialPin = '' }) {
         spread: 90,
         origin: { y: 0.6 }
       });
-    });
+    };
 
-    socket.on('player-kicked', (data) => {
+    const onPlayerKicked = (data) => {
       clearLocalTimer();
       console.log('Kicked from game:', data);
       clearActivePlayerStorage();
@@ -368,10 +356,9 @@ export default function ParticipantQuiz({ initialPin = '' }) {
       setGameState('kicked');
       setJoinedPlayer(null);
       sound.playWrong();
-    });
+    };
 
-    // When the host ends the quiz: cleanly reset participant back to initial PIN screen
-    socket.on('game-ended', () => {
+    const onGameEnded = () => {
       clearLocalTimer();
       console.log('[Socket] Quiz has concluded by host. Resetting back to Game PIN.');
       clearActivePlayerStorage();
@@ -383,30 +370,50 @@ export default function ParticipantQuiz({ initialPin = '' }) {
       setCurrentQuestion(null);
       setResultData(null);
       setLeaderboardData(null);
+      setIsLastQuestion(false);
       setMyRank(null);
       setPodiumData(null);
       setGameState('pin');
       if (window.location.pathname !== '/' || window.location.search) {
         window.history.replaceState({}, '', '/');
       }
-    });
+    };
+
+    socket.on('connect', handleConnect);
+    if (socket.connected) {
+      handleConnect();
+    }
+
+    socket.on('lobby-update', onLobbyUpdate);
+    socket.on('question-intro', onQuestionIntro);
+    socket.on('intro-tick', onIntroTick);
+    socket.on('question-start', onQuestionStart);
+    socket.on('timer-tick', onTimerTick);
+    socket.on('question-result', onQuestionResult);
+    socket.on('player-question-result', onPlayerQuestionResult);
+    socket.on('show-leaderboard', onShowLeaderboard);
+    socket.on('game-paused', onGamePaused);
+    socket.on('game-podium', onGamePodium);
+    socket.on('player-kicked', onPlayerKicked);
+    socket.on('game-ended', onGameEnded);
 
     return () => {
+      cancelled = true;
       clearLocalTimer();
       socket.emit('leave-session');
       socket.off('connect', handleConnect);
-      socket.off('lobby-update');
-      socket.off('question-intro');
-      socket.off('intro-tick');
-      socket.off('question-start');
-      socket.off('timer-tick');
-      socket.off('question-result');
-      socket.off('player-question-result');
-      socket.off('show-leaderboard');
-      socket.off('game-paused');
-      socket.off('game-podium');
-      socket.off('player-kicked');
-      socket.off('game-ended');
+      socket.off('lobby-update', onLobbyUpdate);
+      socket.off('question-intro', onQuestionIntro);
+      socket.off('intro-tick', onIntroTick);
+      socket.off('question-start', onQuestionStart);
+      socket.off('timer-tick', onTimerTick);
+      socket.off('question-result', onQuestionResult);
+      socket.off('player-question-result', onPlayerQuestionResult);
+      socket.off('show-leaderboard', onShowLeaderboard);
+      socket.off('game-paused', onGamePaused);
+      socket.off('game-podium', onGamePodium);
+      socket.off('player-kicked', onPlayerKicked);
+      socket.off('game-ended', onGameEnded);
     };
   }, []);
 
@@ -446,11 +453,14 @@ export default function ParticipantQuiz({ initialPin = '' }) {
           setLobbyCount(res.playerCount);
         }
         setGameState(res.gameState || 'lobby');
+        setIsLastQuestion(!!res.isLastQuestion);
         if (res.currentQuestion) {
           setCurrentQuestion(res.currentQuestion);
           setTimeLeft(res.timeLeft || 0);
           if (res.answered) {
             setGameState('answered');
+          } else if (res.gameState === 'question') {
+            startQuestionTimer({ ...res.currentQuestion, qStartTime: Date.now(), timeLimit: res.timeLeft || res.currentQuestion.timeLimit });
           }
         }
         if (res.resultData) setResultData(res.resultData);
@@ -479,6 +489,10 @@ export default function ParticipantQuiz({ initialPin = '' }) {
     }, (res) => {
       if (!res?.success) {
         console.error('Answer submission note:', res?.error);
+        if (res?.error && res.error !== 'Already answered' && res.error !== 'Question not accepting answers') {
+          setSelectedOptionId(null);
+          setGameState('question');
+        }
       }
     });
   };
@@ -1012,7 +1026,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
 
         <main style={{ flex: 1, padding: '1.5rem 1rem', maxWidth: '600px', width: '100%', margin: '0 auto' }}>
           <h2 style={{ fontSize: 'clamp(1.4rem, 4.5vw, 1.8rem)', fontWeight: '900', textAlign: 'center', marginBottom: '1.25rem' }}>
-            Top 5 Scorers
+            Scoreboard
           </h2>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
@@ -1080,7 +1094,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
           )}
 
           <div style={{ textAlign: 'center', marginTop: '2rem', color: 'var(--text-muted)' }}>
-            Next question starting soon...
+            {isLastQuestion ? 'Final leaderboard coming up...' : 'Next question starting soon...'}
           </div>
         </main>
       </div>
@@ -1144,7 +1158,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
             {podiumData?.quizTitle || 'Live Quiz'}
           </p>
 
-          <div className="glass-panel modal-panel" style={{ marginBottom: '1.75rem' }}>
+          <div className="glass-panel modal-panel" style={{ marginBottom: '1.25rem' }}>
             <div style={{ fontSize: '1.1rem', fontWeight: '700', color: '#ffda6b', marginBottom: '0.5rem' }}>
               {displayNick}
             </div>
@@ -1155,6 +1169,40 @@ export default function ParticipantQuiz({ initialPin = '' }) {
               Out of {podiumData?.totalPlayers || 1} total players
             </div>
           </div>
+
+          {Array.isArray(podiumData?.leaderboard) && podiumData.leaderboard.length > 0 && (
+            <div className="glass-panel" style={{ padding: '1rem 1.25rem', marginBottom: '1.5rem', textAlign: 'left' }}>
+              <div style={{ fontSize: '0.9rem', fontWeight: '900', color: '#ffda6b', marginBottom: '0.65rem', textTransform: 'uppercase' }}>
+                Final Leaderboard
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', maxHeight: '220px', overflowY: 'auto' }}>
+                {podiumData.leaderboard.slice(0, 20).map((p, idx) => {
+                  const isMe = p.id === activeId;
+                  return (
+                    <div
+                      key={p.id || idx}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '0.5rem 0.75rem',
+                        borderRadius: '8px',
+                        background: isMe ? 'rgba(255, 218, 107, 0.18)' : 'rgba(255,255,255,0.06)',
+                        border: isMe ? '1px solid #ffda6b' : '1px solid transparent'
+                      }}
+                    >
+                      <span style={{ fontWeight: '800', fontSize: '0.95rem' }}>
+                        #{p.rank || idx + 1} {p.nickname} {isMe && '(You)'}
+                      </span>
+                      <span style={{ fontWeight: '900', color: '#ffda6b', fontSize: '0.95rem' }}>
+                        {p.score} pts
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <button
             onClick={() => {

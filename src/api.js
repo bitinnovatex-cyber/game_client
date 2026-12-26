@@ -104,6 +104,10 @@ export async function apiFetch(path, options = {}) {
 
 // Resolve base domain for QR Codes and direct participant links (from env or window.location)
 export function getBaseDomain() {
+  if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    return window.location.origin.replace(/\/+$/, '');
+  }
+
   const envDomain =
     import.meta.env.VITE_DOMAIN_URL ||
     import.meta.env.VITE_CLIENT_URL ||
@@ -116,7 +120,7 @@ export function getBaseDomain() {
   if (typeof window !== 'undefined' && window.location.origin) {
     return window.location.origin.replace(/\/+$/, '');
   }
-  return 'http://localhost:5173';
+  return 'http://localhost:3000';
 }
 
 // Generate direct scan/join URL (e.g., https://domain/quiz_participate/123456)
