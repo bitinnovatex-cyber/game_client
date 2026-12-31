@@ -15,12 +15,13 @@ export default function SoundToggle() {
 
   return (
     <button
+      type="button"
       onClick={handleToggle}
       className="sound-toggle-btn"
       title={muted ? 'Unmute sounds' : 'Mute sounds'}
       aria-label="Toggle Sound"
     >
-      {muted ? <VolumeX size={20} color="#ff8888" /> : <Volume2 size={20} color="#44ff88" />}
+      {muted ? <VolumeX size={18} style={{ color: 'var(--danger-text)' }} /> : <Volume2 size={18} style={{ color: 'var(--brand-primary)' }} />}
     </button>
   );
 }

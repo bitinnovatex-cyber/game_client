@@ -1,16 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch, getUserFromToken } from '../api';
-import { 
-  Plus, 
-  Trash2, 
-  Copy, 
-  ChevronUp, 
-  ChevronDown, 
-  Sparkles, 
-  Save, 
-  ArrowLeft, 
-  Clock, 
-  Award, 
+import ThemeToggle from '../components/ThemeToggle';
+import AiGeneratorModal from '../components/AiGeneratorModal';
+import QuizThemeModal from '../components/QuizThemeModal';
+import { DEFAULT_QUIZ_THEME, resolveQuizTheme, getQuizThemeProps } from '../quizTheme';
+import {
+  Plus,
+  Trash2,
+  Copy,
+  ChevronUp,
+  ChevronDown,
+  Sparkles,
+  Save,
+  ArrowLeft,
+  Clock,
+  Award,
   Triangle,
   Diamond,
   Circle,
@@ -21,15 +25,28 @@ import {
   X,
   ShieldAlert,
   Upload,
-  Shuffle
+  Shuffle,
+  MessageSquare,
+  Type,
+  BarChart2,
+  Palette
 } from 'lucide-react';
 
 const SHAPES = [
-  { icon: Triangle, color: 'color-red', label: 'Red Triangle', bg: '#e21b3c' },
-  { icon: Diamond, color: 'color-blue', label: 'Blue Diamond', bg: '#1368ce' },
-  { icon: Circle, color: 'color-yellow', label: 'Yellow Circle', bg: '#d89e00' },
-  { icon: Square, color: 'color-green', label: 'Green Square', bg: '#26890c' }
+  { icon: Triangle, color: 'color-red', label: 'Red Triangle' },
+  { icon: Diamond, color: 'color-blue', label: 'Blue Diamond' },
+  { icon: Circle, color: 'color-yellow', label: 'Yellow Circle' },
+  { icon: Square, color: 'color-green', label: 'Green Square' }
 ];
+
+const TYPE_LABELS = {
+  quiz_4: '4 Choices',
+  quiz_2: 'True / False',
+  multi_select: 'Multi-Select',
+  ordering: 'Order Sequence',
+  type_answer: 'Type Answer',
+  poll: 'Poll'
+};
 
 const DEFAULT_QUESTION = () => ({
   question_text: '',
@@ -37,6 +54,7 @@ const DEFAULT_QUESTION = () => ({
   time_limit: 20,
   points: 1000,
   media_url: '',
+  explanation: '',
   options: [
     { option_text: '', is_correct: true, color_index: 0 },
     { option_text: '', is_correct: false, color_index: 1 },
@@ -53,28 +71,27 @@ export default function SlideStudio({ quizId }) {
   const [description, setDescription] = useState('');
   const [coverImage, setCoverImage] = useState('');
   const [shuffleOptions, setShuffleOptions] = useState(false);
+  const [shuffleQuestions, setShuffleQuestions] = useState(false);
+  const [quizTheme, setQuizTheme] = useState(DEFAULT_QUIZ_THEME);
+  const [showThemeModal, setShowThemeModal] = useState(false);
+  const [previewAnimKey, setPreviewAnimKey] = useState(0);
   const [slides, setSlides] = useState([DEFAULT_QUESTION()]);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
-  
+
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // AI Modal State
+  // AI Studio Modal & Inline Polish State
   const [showAiModal, setShowAiModal] = useState(false);
-  const [aiTopic, setAiTopic] = useState('');
-  const [aiCount, setAiCount] = useState(5);
-  const [aiType, setAiType] = useState('quiz_4');
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState('');
+  const [aiPolishBusy, setAiPolishBusy] = useState(''); // '' | 'explanation' | 'rewrite' | 'distractors'
 
   // Bulk Import Modal State
   const [showImportModal, setShowImportModal] = useState(false);
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState('');
 
-  // Load existing quiz if editing
   useEffect(() => {
     if (quizId && quizId !== 'new') {
       loadQuiz(quizId);
@@ -89,6 +106,8 @@ export default function SlideStudio({ quizId }) {
       setDescription(data.description || '');
       setCoverImage(data.cover_image || '');
       setShuffleOptions(!!data.shuffle_options);
+      setShuffleQuestions(!!data.shuffle_questions);
+      setQuizTheme(resolveQuizTheme(data.theme));
       if (data.questions && data.questions.length > 0) {
         setSlides(data.questions);
       }
@@ -101,7 +120,6 @@ export default function SlideStudio({ quizId }) {
 
   const currentSlide = slides[activeSlideIndex] || slides[0] || DEFAULT_QUESTION();
 
-  // Slide mutations
   const updateCurrentSlide = (updates) => {
     setSlides(prev => {
       if (activeSlideIndex < 0 || activeSlideIndex >= prev.length) return prev;
@@ -166,7 +184,6 @@ export default function SlideStudio({ quizId }) {
     setActiveSlideIndex(targetIndex);
   };
 
-  // Option mutations
   const handleOptionTextChange = (optIndex, text) => {
     const updatedOptions = (currentSlide.options || []).map((opt, idx) =>
       idx === optIndex ? { ...opt, option_text: text } : opt
@@ -175,6 +192,7 @@ export default function SlideStudio({ quizId }) {
   };
 
   const handleToggleCorrect = (optIndex) => {
+    if (currentSlide.type === 'poll' || currentSlide.type === 'type_answer') return;
     const opts = currentSlide.options || [];
     if (currentSlide.type === 'quiz_2') {
       const updatedOptions = opts.map((opt, i) => ({
@@ -185,7 +203,6 @@ export default function SlideStudio({ quizId }) {
       return;
     }
 
-    // Multi-correct toggle for quiz_4 (keep at least 1 correct option checked)
     const currentlyCorrectCount = opts.filter(o => o.is_correct).length;
     if (opts[optIndex]?.is_correct && currentlyCorrectCount <= 1) {
       return;
@@ -196,26 +213,70 @@ export default function SlideStudio({ quizId }) {
     updateCurrentSlide({ options: updatedOptions });
   };
 
-  // Change Question Type (4 Choices vs 2 Choices True/False)
   const handleTypeChange = (newType) => {
     if (newType === 'quiz_2') {
-      const trueFalseOptions = [
-        { option_text: 'True', is_correct: true, color_index: 1 },
-        { option_text: 'False', is_correct: false, color_index: 0 }
-      ];
-      updateCurrentSlide({ type: 'quiz_2', options: trueFalseOptions });
+      updateCurrentSlide({
+        type: 'quiz_2',
+        options: [
+          { option_text: 'True', is_correct: true, color_index: 1 },
+          { option_text: 'False', is_correct: false, color_index: 0 }
+        ]
+      });
+    } else if (newType === 'multi_select') {
+      updateCurrentSlide({
+        type: 'multi_select',
+        points: currentSlide.points === 0 ? 1000 : currentSlide.points,
+        options: [
+          { option_text: '', is_correct: true, color_index: 0 },
+          { option_text: '', is_correct: true, color_index: 1 },
+          { option_text: '', is_correct: false, color_index: 2 },
+          { option_text: '', is_correct: false, color_index: 3 }
+        ]
+      });
+    } else if (newType === 'ordering') {
+      updateCurrentSlide({
+        type: 'ordering',
+        points: currentSlide.points === 0 ? 1000 : currentSlide.points,
+        options: [
+          { option_text: '', is_correct: true, color_index: 0 },
+          { option_text: '', is_correct: true, color_index: 1 },
+          { option_text: '', is_correct: true, color_index: 2 },
+          { option_text: '', is_correct: true, color_index: 3 }
+        ]
+      });
+    } else if (newType === 'type_answer') {
+      updateCurrentSlide({
+        type: 'type_answer',
+        options: [
+          { option_text: '', is_correct: true, color_index: 0 },
+          { option_text: '', is_correct: true, color_index: 1 }
+        ]
+      });
+    } else if (newType === 'poll') {
+      updateCurrentSlide({
+        type: 'poll',
+        points: 0,
+        options: [
+          { option_text: '', is_correct: false, color_index: 0 },
+          { option_text: '', is_correct: false, color_index: 1 },
+          { option_text: '', is_correct: false, color_index: 2 },
+          { option_text: '', is_correct: false, color_index: 3 }
+        ]
+      });
     } else {
-      const fourOptions = [
-        { option_text: '', is_correct: true, color_index: 0 },
-        { option_text: '', is_correct: false, color_index: 1 },
-        { option_text: '', is_correct: false, color_index: 2 },
-        { option_text: '', is_correct: false, color_index: 3 }
-      ];
-      updateCurrentSlide({ type: 'quiz_4', options: fourOptions });
+      updateCurrentSlide({
+        type: 'quiz_4',
+        points: currentSlide.points === 0 ? 1000 : currentSlide.points,
+        options: [
+          { option_text: '', is_correct: true, color_index: 0 },
+          { option_text: '', is_correct: false, color_index: 1 },
+          { option_text: '', is_correct: false, color_index: 2 },
+          { option_text: '', is_correct: false, color_index: 3 }
+        ]
+      });
     }
   };
 
-  // Save Quiz to DB
   const handleSaveQuiz = async () => {
     if (!title.trim()) {
       setErrorMsg('Please provide a quiz title!');
@@ -230,16 +291,26 @@ export default function SlideStudio({ quizId }) {
         return;
       }
       const nonEmptyOpts = (s.options || []).filter(o => o.option_text && o.option_text.trim());
-      if (nonEmptyOpts.length < 2) {
-        setActiveSlideIndex(i);
-        setErrorMsg(`Slide ${i + 1} needs at least 2 answer choices filled in.`);
-        return;
-      }
-      const hasCorrect = (s.options || []).some(o => o.is_correct && o.option_text && o.option_text.trim());
-      if (!hasCorrect) {
-        setActiveSlideIndex(i);
-        setErrorMsg(`Slide ${i + 1} must have at least one non-empty option marked as correct.`);
-        return;
+      if (s.type === 'type_answer') {
+        if (nonEmptyOpts.length < 1) {
+          setActiveSlideIndex(i);
+          setErrorMsg(`Slide ${i + 1} (Type Answer) needs at least 1 accepted answer.`);
+          return;
+        }
+      } else {
+        if (nonEmptyOpts.length < 2) {
+          setActiveSlideIndex(i);
+          setErrorMsg(`Slide ${i + 1} needs at least 2 answer choices filled in.`);
+          return;
+        }
+        if (s.type !== 'poll') {
+          const hasCorrect = (s.options || []).some(o => o.is_correct && o.option_text && o.option_text.trim());
+          if (!hasCorrect) {
+            setActiveSlideIndex(i);
+            setErrorMsg(`Slide ${i + 1} must have at least one non-empty option marked as correct.`);
+            return;
+          }
+        }
       }
     }
 
@@ -248,12 +319,21 @@ export default function SlideStudio({ quizId }) {
     setSaveSuccess(false);
 
     try {
+      const normalizedSlides = slides.map(s => ({
+        ...s,
+        options: s.type === 'type_answer'
+          ? (s.options || []).filter(o => o.option_text && o.option_text.trim()).map((o, idx) => ({ ...o, is_correct: true, color_index: idx }))
+          : s.options
+      }));
+
       const payload = {
         title: title.trim(),
         description: description.trim(),
         cover_image: coverImage.trim(),
         shuffle_options: shuffleOptions,
-        questions: slides
+        shuffle_questions: shuffleQuestions,
+        theme: resolveQuizTheme(quizTheme),
+        questions: normalizedSlides
       };
 
       if (quizId && quizId !== 'new') {
@@ -280,48 +360,59 @@ export default function SlideStudio({ quizId }) {
     }
   };
 
-  // AI Question Generation
-  const handleGenerateAi = async () => {
-    if (!aiTopic.trim()) {
-      setAiError('Please enter a topic or text prompt');
+  const handleApplyAiQuestions = (newQuestions, mode = 'append') => {
+    if (!Array.isArray(newQuestions) || newQuestions.length === 0) return;
+    if (mode === 'replace') {
+      setSlides([...newQuestions]);
+      setActiveSlideIndex(0);
+    } else {
+      setSlides(prev => {
+        if (prev.length === 1 && isBlankDefaultSlide(prev[0])) {
+          setActiveSlideIndex(0);
+          return [...newQuestions];
+        }
+        setActiveSlideIndex(prev.length);
+        return [...prev, ...newQuestions];
+      });
+    }
+    setShowAiModal(false);
+  };
+
+  const handleAiPolishSlide = async (mode) => {
+    if (isReadOnly || aiPolishBusy) return;
+    if (!currentSlide?.question_text?.trim()) {
+      setErrorMsg('Type a question first before using AI Polish.');
       return;
     }
-    setAiError('');
-    setAiLoading(true);
-
+    setAiPolishBusy(mode);
+    setErrorMsg('');
     try {
-      const res = await apiFetch('/api/quizzes/generate-ai', {
+      const res = await apiFetch('/api/quizzes/ai-enhance', {
         method: 'POST',
         body: JSON.stringify({
-          topic: aiTopic.trim(),
-          count: aiCount,
-          type: aiType
+          mode,
+          question: currentSlide,
+          style: 'clearer, sharper, and more engaging'
         })
       });
-
-      if (res.questions && res.questions.length > 0) {
-        // Replace untouched initial blank slide, otherwise append generated questions
-        setSlides(prev => {
-          if (prev.length === 1 && isBlankDefaultSlide(prev[0])) {
-            setActiveSlideIndex(0);
-            return [...res.questions];
-          }
-          setActiveSlideIndex(prev.length);
-          return [...prev, ...res.questions];
+      if (mode === 'explanation' && res.explanation) {
+        updateCurrentSlide({ explanation: res.explanation });
+      } else if (mode === 'rewrite' && res.question) {
+        updateCurrentSlide({
+          question_text: res.question.question_text,
+          options: res.question.options,
+          explanation: res.question.explanation || currentSlide.explanation
         });
-        setShowAiModal(false);
-        setAiTopic('');
-      } else {
-        setAiError('No questions were generated. Please try again.');
+      } else if (mode === 'distractors' && Array.isArray(res.options)) {
+        updateCurrentSlide({ options: res.options });
       }
     } catch (err) {
-      setAiError(err.message || 'AI Generation failed');
+      setErrorMsg('AI Polish failed: ' + (err.message || 'Please try again'));
     } finally {
-      setAiLoading(false);
+      setAiPolishBusy('');
     }
   };
 
-  // Bulk Import CSV or JSON questions
   const parseCsvRow = (line) => {
     const cells = [];
     let current = '';
@@ -366,10 +457,11 @@ export default function SlideStudio({ quizId }) {
           if (opts.length > 0 && !opts.some(o => o.is_correct)) opts[0].is_correct = true;
           return {
             question_text: String(q.question_text || 'Imported Question'),
-            type: opts.length === 2 ? 'quiz_2' : 'quiz_4',
+            type: ['quiz_2', 'quiz_4', 'type_answer', 'poll'].includes(q.type) ? q.type : (opts.length === 2 ? 'quiz_2' : 'quiz_4'),
             time_limit: parseInt(q.time_limit, 10) || 20,
             points: Number.isFinite(Number(q.points)) ? Number(q.points) : 1000,
             media_url: String(q.media_url || ''),
+            explanation: String(q.explanation || ''),
             options: opts
           };
         });
@@ -406,6 +498,7 @@ export default function SlideStudio({ quizId }) {
             time_limit: parseInt(cols[6], 10) || 20,
             points: cols[7] !== undefined && cols[7] !== '' && Number.isFinite(Number(cols[7])) ? Number(cols[7]) : 1000,
             media_url: '',
+            explanation: cols[8] || '',
             options
           });
         });
@@ -444,117 +537,160 @@ export default function SlideStudio({ quizId }) {
   if (loading) {
     return (
       <div className="app-container" style={{ alignItems: 'center', justifyContent: 'center' }}>
-        <Loader2 size={40} className="spin" color="#fff" />
-        <p style={{ marginTop: '1rem', color: 'var(--text-muted)' }}>Loading presentation slides...</p>
+        <Loader2 size={40} className="spin" style={{ color: 'var(--brand-primary)' }} />
+        <p style={{ marginTop: '1rem', color: 'var(--text-muted)' }}>Loading quiz studio...</p>
       </div>
     );
   }
 
-  if (isSuperAdmin) {
+  if (isSuperAdmin && (!quizId || quizId === 'new')) {
     return (
       <div className="app-container" style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '2rem' }}>
         <div className="glass-panel animate-pop" style={{ maxWidth: '480px', width: '100%', padding: '2.5rem 2rem' }}>
-          <ShieldAlert size={48} color="#ffd700" style={{ margin: '0 auto 1.25rem' }} />
-          <h2 style={{ fontSize: '1.6rem', fontWeight: '900', marginBottom: '0.75rem', color: '#ffd700' }}>
+          <ShieldAlert size={48} style={{ color: 'var(--warning-text)', margin: '0 auto 1.25rem' }} />
+          <h2 style={{ fontSize: '1.6rem', fontWeight: '900', marginBottom: '0.75rem' }}>
             Super Admin Read-Only
           </h2>
           <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', lineHeight: '1.5', marginBottom: '2rem' }}>
-            Super Admin has read-only access to all quizzes. Quiz creation and editing is managed by individual Admin accounts.
+            Super Admin can inspect existing quizzes and reports in read-only mode. Creating new quizzes is reserved for Creator/Host accounts.
           </p>
           <a href="#/admin" className="btn btn-primary" style={{ width: '100%' }}>
-            Return to Dashboard
+            Return to Admin Panel
           </a>
         </div>
       </div>
     );
   }
 
+  const isReadOnly = isSuperAdmin;
+
   return (
     <div className="app-container studio-app">
       {/* Top Studio Header */}
-      <header className="navbar" style={{ background: '#11022e' }}>
+      <header className="navbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', flex: 1, minWidth: '220px' }}>
-          <a href="#/admin" className="btn btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}>
-            <ArrowLeft size={16} /> Dashboard
+          <a href="#/admin" className="btn btn-secondary" style={{ padding: '0.42rem 0.85rem', fontSize: '0.84rem' }}>
+            <ArrowLeft size={16} /> Back
           </a>
 
           <input
             type="text"
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            readOnly={isReadOnly}
+            onChange={(e) => { if (!isReadOnly) setTitle(e.target.value); }}
             placeholder="Enter Quiz Title..."
             style={{
               background: 'transparent',
               border: 'none',
-              borderBottom: '2px solid rgba(255,255,255,0.3)',
-              color: '#fff',
-              fontSize: 'clamp(1rem, 3.5vw, 1.25rem)',
+              borderBottom: '2px solid var(--border-strong)',
+              color: 'var(--text-main)',
+              fontFamily: 'var(--font-display)',
+              fontSize: 'clamp(1rem, 3.2vw, 1.22rem)',
               fontWeight: '800',
-              padding: '0.2rem 0.5rem',
+              padding: '0.2rem 0.45rem',
               outline: 'none',
-              width: 'min(320px, 100%)',
-              flex: '1 1 180px'
+              width: 'min(300px, 100%)',
+              flex: '1 1 170px'
             }}
           />
         </div>
 
         <div className="navbar-actions">
-          {saveSuccess && (
-            <span style={{ color: '#44ff88', fontWeight: '700', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-              <CheckCircle size={16} /> Saved!
-            </span>
+          {isReadOnly ? (
+            <>
+              <span className="pill pill-info">
+                <ShieldAlert size={14} /> Read-Only Inspector
+              </span>
+              <span className="pill pill-warning">
+                Shuffle Qs: {shuffleQuestions ? 'ON' : 'OFF'} · Opts: {shuffleOptions ? 'ON' : 'OFF'}
+              </span>
+              <ThemeToggle />
+            </>
+          ) : (
+            <>
+              {saveSuccess && (
+                <span className="pill pill-success">
+                  <CheckCircle size={14} /> Saved!
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShuffleQuestions(v => !v)}
+                className={`btn ${shuffleQuestions ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ padding: '0.45rem 0.8rem', fontSize: '0.82rem' }}
+                title="Shuffle question order for each live session"
+              >
+                <Shuffle size={14} /> {shuffleQuestions ? 'Shuffle Qs: ON' : 'Shuffle Qs'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShuffleOptions(v => !v)}
+                className={`btn ${shuffleOptions ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ padding: '0.45rem 0.8rem', fontSize: '0.82rem' }}
+                title="Shuffle answer option order for each live session"
+              >
+                <Shuffle size={14} /> {shuffleOptions ? 'Shuffle Opts: ON' : 'Shuffle Opts'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowThemeModal(true)}
+                className="btn btn-secondary"
+                style={{ padding: '0.45rem 0.8rem', fontSize: '0.82rem' }}
+                title="Customize this quiz's colors, cards, backdrop & animations"
+              >
+                <Palette size={14} /> Theme
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowImportModal(true)}
+                className="btn btn-secondary"
+                style={{ padding: '0.45rem 0.8rem', fontSize: '0.82rem' }}
+                title="Bulk import questions from CSV or JSON"
+              >
+                <Upload size={14} /> Import
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowAiModal(true)}
+                className="btn btn-accent"
+                style={{ padding: '0.48rem 0.95rem', fontSize: '0.84rem' }}
+              >
+                <Sparkles size={15} /> AI Creator
+              </button>
+
+              <ThemeToggle />
+
+              <button
+                type="button"
+                onClick={handleSaveQuiz}
+                disabled={saving}
+                className="btn btn-primary"
+                style={{ padding: '0.48rem 1.15rem', fontSize: '0.86rem' }}
+              >
+                <Save size={15} /> {saving ? 'Saving...' : 'Save Quiz'}
+              </button>
+            </>
           )}
-
-          <button
-            onClick={() => setShuffleOptions(v => !v)}
-            className={`btn ${shuffleOptions ? 'btn-primary' : 'btn-secondary'}`}
-            style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem' }}
-            title="Shuffle answer option order for each live session"
-          >
-            <Shuffle size={15} /> {shuffleOptions ? 'Shuffle: ON' : 'Shuffle: OFF'}
-          </button>
-
-          <button
-            onClick={() => setShowImportModal(true)}
-            className="btn btn-secondary"
-            style={{ padding: '0.5rem 0.9rem', fontSize: '0.85rem' }}
-            title="Bulk import questions from CSV or JSON"
-          >
-            <Upload size={15} /> Bulk Import
-          </button>
-
-          <button
-            onClick={() => setShowAiModal(true)}
-            className="btn"
-            style={{
-              background: 'linear-gradient(135deg, #8a2be2, #4158d0)',
-              color: '#fff',
-              padding: '0.55rem 1.1rem',
-              fontSize: '0.9rem',
-              boxShadow: '0 4px 12px rgba(138, 43, 226, 0.4)'
-            }}
-          >
-            <Sparkles size={16} /> AI Slide Creator
-          </button>
-
-          <button
-            onClick={handleSaveQuiz}
-            disabled={saving}
-            className="btn btn-accent"
-            style={{ padding: '0.55rem 1.25rem', fontSize: '0.9rem' }}
-          >
-            <Save size={16} /> {saving ? 'Saving...' : 'Save Quiz'}
-          </button>
         </div>
       </header>
 
       {errorMsg && (
-        <div style={{ background: '#e21b3c', color: '#fff', padding: '0.5rem 1.5rem', fontSize: '0.85rem', fontWeight: '700' }}>
-          {errorMsg}
+        <div style={{
+          background: 'var(--danger-bg)', borderBottom: '1px solid var(--danger-border)',
+          color: 'var(--danger-text)', padding: '0.55rem 1.5rem', fontSize: '0.86rem', fontWeight: '700',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between'
+        }}>
+          <span>{errorMsg}</span>
+          <button onClick={() => setErrorMsg('')} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}><X size={16} /></button>
         </div>
       )}
 
-      {/* Main Studio Body: PowerPoint Layout */}
+      {/* Main Studio Body */}
       <div className="slide-studio-container">
         {/* Left Thumbnails Panel */}
         <aside className="slide-sidebar">
@@ -570,399 +706,462 @@ export default function SlideStudio({ quizId }) {
                 className={`slide-thumb ${activeSlideIndex === idx ? 'active' : ''}`}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '0.8rem', fontWeight: '800', color: '#ffda6b' }}>
-                    Slide {idx + 1}
+                  <span style={{ fontSize: '0.78rem', fontWeight: '800', color: 'var(--brand-primary-text)' }}>
+                    #{idx + 1} • {TYPE_LABELS[s.type] || '4 Choices'}
                   </span>
-                  <div style={{ display: 'flex', gap: '0.25rem' }}>
-                    <button
-                      onClick={(e) => handleMoveSlide(idx, -1, e)}
-                      disabled={idx === 0}
-                      style={{ background: 'none', border: 'none', color: idx === 0 ? 'rgba(255,255,255,0.2)' : '#fff', cursor: 'pointer' }}
-                      title="Move Up"
-                    >
-                      <ChevronUp size={14} />
-                    </button>
-                    <button
-                      onClick={(e) => handleMoveSlide(idx, 1, e)}
-                      disabled={idx === slides.length - 1}
-                      style={{ background: 'none', border: 'none', color: idx === slides.length - 1 ? 'rgba(255,255,255,0.2)' : '#fff', cursor: 'pointer' }}
-                      title="Move Down"
-                    >
-                      <ChevronDown size={14} />
-                    </button>
-                    <button
-                      onClick={(e) => handleDuplicateSlide(idx, e)}
-                      style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}
-                      title="Duplicate"
-                    >
-                      <Copy size={13} />
-                    </button>
-                    <button
-                      onClick={(e) => handleDeleteSlide(idx, e)}
-                      style={{ background: 'none', border: 'none', color: '#ff6666', cursor: 'pointer' }}
-                      title="Delete"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
+                  {!isReadOnly && (
+                    <div style={{ display: 'flex', gap: '0.2rem' }}>
+                      <button
+                        onClick={(e) => handleMoveSlide(idx, -1, e)}
+                        disabled={idx === 0}
+                        style={{ background: 'none', border: 'none', color: idx === 0 ? 'var(--border-strong)' : 'var(--text-main)', cursor: 'pointer' }}
+                        title="Move Up"
+                      >
+                        <ChevronUp size={14} />
+                      </button>
+                      <button
+                        onClick={(e) => handleMoveSlide(idx, 1, e)}
+                        disabled={idx === slides.length - 1}
+                        style={{ background: 'none', border: 'none', color: idx === slides.length - 1 ? 'var(--border-strong)' : 'var(--text-main)', cursor: 'pointer' }}
+                        title="Move Down"
+                      >
+                        <ChevronDown size={14} />
+                      </button>
+                      <button
+                        onClick={(e) => handleDuplicateSlide(idx, e)}
+                        style={{ background: 'none', border: 'none', color: 'var(--text-main)', cursor: 'pointer' }}
+                        title="Duplicate"
+                      >
+                        <Copy size={13} />
+                      </button>
+                      <button
+                        onClick={(e) => handleDeleteSlide(idx, e)}
+                        style={{ background: 'none', border: 'none', color: 'var(--danger-text)', cursor: 'pointer' }}
+                        title="Delete"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                {/* Mini Preview Box */}
                 <div style={{
-                  background: 'rgba(0,0,0,0.3)',
-                  borderRadius: '4px',
-                  padding: '0.5rem',
+                  background: 'var(--bg-surface)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: '8px',
+                  padding: '0.45rem',
                   fontSize: '0.75rem',
-                  height: '52px',
+                  height: '48px',
                   overflow: 'hidden',
-                  color: 'rgba(255,255,255,0.85)'
+                  color: 'var(--text-secondary)'
                 }}>
                   {s.question_text || <em>Empty Question</em>}
-                </div>
-
-                {/* Mini Colors Indicator */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px', height: '8px' }}>
-                  <div style={{ background: '#e21b3c', borderRadius: '1px' }} />
-                  <div style={{ background: '#1368ce', borderRadius: '1px' }} />
-                  {s.type !== 'quiz_2' && (
-                    <>
-                      <div style={{ background: '#d89e00', borderRadius: '1px' }} />
-                      <div style={{ background: '#26890c', borderRadius: '1px' }} />
-                    </>
-                  )}
                 </div>
               </div>
             ))}
 
-            <button
-              onClick={handleAddSlide}
-              className="btn btn-secondary"
-              style={{
-                border: '2px dashed rgba(255,255,255,0.3)',
-                padding: '0.75rem',
-                fontSize: '0.9rem',
-                width: '100%',
-                marginTop: '0.5rem'
-              }}
-            >
-              <Plus size={16} /> Add Slide
-            </button>
+            {!isReadOnly && (
+              <button
+                onClick={handleAddSlide}
+                className="btn btn-secondary"
+                style={{
+                  border: '2px dashed var(--border-strong)',
+                  padding: '0.7rem',
+                  fontSize: '0.88rem',
+                  width: '100%',
+                  marginTop: '0.25rem'
+                }}
+              >
+                <Plus size={16} /> Add Slide
+              </button>
+            )}
           </div>
         </aside>
 
-        {/* Center Canvas: Question & 4/2 Colored Answer Boxes */}
+        {/* Center Canvas */}
         <main className="slide-editor-main">
-          {/* Settings Top Bar for active slide */}
+          {/* Settings Bar */}
           <div className="slide-settings-bar">
-            {/* Question Type */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span style={{ fontSize: '0.85rem', fontWeight: '700', color: 'var(--text-muted)' }}>Type:</span>
-              <button
-                onClick={() => handleTypeChange('quiz_4')}
-                className={`btn ${currentSlide.type === 'quiz_4' ? 'btn-primary' : 'btn-secondary'}`}
-                style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}
-              >
-                4 Choices
-              </button>
-              <button
-                onClick={() => handleTypeChange('quiz_2')}
-                className={`btn ${currentSlide.type === 'quiz_2' ? 'btn-primary' : 'btn-secondary'}`}
-                style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}
-              >
-                True / False (2)
-              </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.82rem', fontWeight: '700', color: 'var(--text-muted)', marginRight: '0.2rem' }}>Type:</span>
+              {isReadOnly ? (
+                <span className="pill pill-info">{TYPE_LABELS[currentSlide.type] || '4 Choices'}</span>
+              ) : (
+                [
+                  { id: 'quiz_4', label: '4 Choices' },
+                  { id: 'quiz_2', label: 'True / False' },
+                  { id: 'multi_select', label: 'Multi-Select' },
+                  { id: 'ordering', label: 'Order Sequence' },
+                  { id: 'type_answer', label: 'Type Answer', icon: Type },
+                  { id: 'poll', label: 'Poll', icon: BarChart2 }
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => handleTypeChange(t.id)}
+                    className={`btn ${currentSlide.type === t.id ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ padding: '0.38rem 0.72rem', fontSize: '0.78rem' }}
+                  >
+                    {t.label}
+                  </button>
+                ))
+              )}
             </div>
 
-            {/* Time Limit */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Clock size={16} color="#ffda6b" />
-              <span style={{ fontSize: '0.85rem', fontWeight: '700', color: 'var(--text-muted)' }}>Time:</span>
-              <select
-                value={currentSlide.time_limit || 20}
-                onChange={(e) => updateCurrentSlide({ time_limit: parseInt(e.target.value, 10) })}
-                className="form-input"
-                style={{ width: '90px', padding: '0.35rem 0.5rem', fontSize: '0.85rem' }}
-              >
-                <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={10}>10 sec</option>
-                <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={20}>20 sec</option>
-                <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={30}>30 sec</option>
-                <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={60}>60 sec</option>
-                <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={90}>90 sec</option>
-              </select>
-            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <Clock size={15} style={{ color: 'var(--brand-primary)' }} />
+                <select
+                  disabled={isReadOnly}
+                  value={currentSlide.time_limit || 20}
+                  onChange={(e) => { if (!isReadOnly) updateCurrentSlide({ time_limit: parseInt(e.target.value, 10) }); }}
+                  className="form-input"
+                  style={{ width: '95px', padding: '0.35rem 0.5rem', fontSize: '0.82rem' }}
+                >
+                  {[10, 20, 30, 45, 60, 90, 120].map(sec => (
+                    <option key={sec} value={sec}>{sec} sec</option>
+                  ))}
+                </select>
+              </div>
 
-            {/* Points */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Award size={16} color="#ffda6b" />
-              <span style={{ fontSize: '0.85rem', fontWeight: '700', color: 'var(--text-muted)' }}>Points:</span>
-              <select
-                value={currentSlide.points ?? 1000}
-                onChange={(e) => updateCurrentSlide({ points: parseInt(e.target.value, 10) })}
-                className="form-input"
-                style={{ width: '110px', padding: '0.35rem 0.5rem', fontSize: '0.85rem' }}
-              >
-                <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={1000}>Standard (1000)</option>
-                <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={2000}>Double (2000)</option>
-                <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={0}>No Points (0)</option>
-              </select>
+              {currentSlide.type !== 'poll' && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <Award size={15} style={{ color: 'var(--brand-accent)' }} />
+                  <select
+                    disabled={isReadOnly}
+                    value={currentSlide.points ?? 1000}
+                    onChange={(e) => { if (!isReadOnly) updateCurrentSlide({ points: parseInt(e.target.value, 10) }); }}
+                    className="form-input"
+                    style={{ width: '130px', padding: '0.35rem 0.5rem', fontSize: '0.82rem' }}
+                  >
+                    <option value={1000}>Standard (1000)</option>
+                    <option value={2000}>Double (2000)</option>
+                    <option value={0}>No Points (0)</option>
+                  </select>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Question Headline Input */}
+          {/* Question Input Card */}
           <div className="question-input-card">
             <textarea
               rows={2}
+              readOnly={isReadOnly}
               value={currentSlide.question_text || ''}
-              onChange={(e) => updateCurrentSlide({ question_text: e.target.value })}
+              onChange={(e) => { if (!isReadOnly) updateCurrentSlide({ question_text: e.target.value }); }}
               placeholder="Start typing your question..."
               className="question-textarea"
             />
+            {currentSlide.media_url && (
+              <div style={{ marginTop: '0.75rem', textAlign: 'center' }}>
+                <img
+                  src={currentSlide.media_url}
+                  alt="Question media preview"
+                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                  style={{ maxHeight: '140px', maxWidth: '100%', borderRadius: '10px', objectFit: 'contain' }}
+                />
+              </div>
+            )}
+            {!isReadOnly && (
+              <div style={{ display: 'flex', justifyContent: 'center', gap: '0.45rem', flexWrap: 'wrap', marginTop: '0.8rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)' }}>
+                <button type="button" className="btn btn-secondary" style={{ padding: '0.32rem 0.7rem', fontSize: '0.76rem' }} disabled={!!aiPolishBusy} onClick={() => handleAiPolishSlide('explanation')}>
+                  {aiPolishBusy === 'explanation' ? <Loader2 size={12} className="spin" /> : <Sparkles size={12} />} AI Explain
+                </button>
+                <button type="button" className="btn btn-secondary" style={{ padding: '0.32rem 0.7rem', fontSize: '0.76rem' }} disabled={!!aiPolishBusy} onClick={() => handleAiPolishSlide('rewrite')}>
+                  {aiPolishBusy === 'rewrite' ? <Loader2 size={12} className="spin" /> : <Sparkles size={12} />} AI Rewrite
+                </button>
+                {['quiz_4', 'multi_select'].includes(currentSlide.type) && (
+                  <button type="button" className="btn btn-secondary" style={{ padding: '0.32rem 0.7rem', fontSize: '0.76rem' }} disabled={!!aiPolishBusy} onClick={() => handleAiPolishSlide('distractors')}>
+                    {aiPolishBusy === 'distractors' ? <Loader2 size={12} className="spin" /> : <Sparkles size={12} />} Smarter Wrong Options
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Quiz Cover Image & Description bar */}
-          <div className="responsive-grid-2" style={{ background: 'rgba(0,0,0,0.2)', padding: '0.6rem 0.9rem', borderRadius: '8px' }}>
+          {/* Metadata & Media Inputs */}
+          <div className="responsive-grid-2">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', padding: '0.5rem 0.85rem', borderRadius: '10px' }}>
+              <ImageIcon size={17} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+              <input
+                type="text"
+                readOnly={isReadOnly}
+                value={currentSlide.media_url || ''}
+                onChange={(e) => { if (!isReadOnly) updateCurrentSlide({ media_url: e.target.value }); }}
+                placeholder="Question Image URL (optional)"
+                className="form-input"
+                style={{ fontSize: '0.84rem', padding: '0.35rem 0.65rem' }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', padding: '0.5rem 0.85rem', borderRadius: '10px' }}>
+              <MessageSquare size={17} style={{ color: 'var(--brand-primary)', flexShrink: 0 }} />
+              <input
+                type="text"
+                readOnly={isReadOnly}
+                value={currentSlide.explanation || ''}
+                onChange={(e) => { if (!isReadOnly) updateCurrentSlide({ explanation: e.target.value }); }}
+                placeholder="Answer explanation shown after reveal (optional)"
+                className="form-input"
+                style={{ fontSize: '0.84rem', padding: '0.35rem 0.65rem' }}
+              />
+            </div>
+          </div>
+
+          {/* Quiz Cover & Description */}
+          <div className="responsive-grid-2" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', padding: '0.55rem 0.85rem', borderRadius: '10px' }}>
             <input
               type="text"
+              readOnly={isReadOnly}
               value={coverImage}
-              onChange={(e) => setCoverImage(e.target.value)}
+              onChange={(e) => { if (!isReadOnly) setCoverImage(e.target.value); }}
               placeholder="Quiz Cover Image URL (optional)"
               className="form-input"
-              style={{ fontSize: '0.85rem', padding: '0.4rem 0.75rem' }}
+              style={{ fontSize: '0.84rem', padding: '0.35rem 0.65rem' }}
             />
             <input
               type="text"
+              readOnly={isReadOnly}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => { if (!isReadOnly) setDescription(e.target.value); }}
               placeholder="Short quiz description (optional)"
               className="form-input"
-              style={{ fontSize: '0.85rem', padding: '0.4rem 0.75rem' }}
+              style={{ fontSize: '0.84rem', padding: '0.35rem 0.65rem' }}
             />
           </div>
 
-          {/* Media / Image URL optional input */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', background: 'rgba(0,0,0,0.2)', padding: '0.5rem 1rem', borderRadius: '8px' }}>
-            <ImageIcon size={18} color="rgba(255,255,255,0.6)" />
-            <input
-              type="text"
-              value={currentSlide.media_url || ''}
-              onChange={(e) => updateCurrentSlide({ media_url: e.target.value })}
-              placeholder="Image URL for this question (optional)"
-              className="form-input"
-              style={{ fontSize: '0.85rem', padding: '0.4rem 0.75rem' }}
-            />
-          </div>
-
-          {currentSlide.type !== 'quiz_2' && (
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              Tip: Click the checkmarks on options to mark 1 or more correct answers.
-            </div>
-          )}
-
-          {/* 4 or 2 Colored Answers Grid */}
-          <div className="answers-grid">
-            {(currentSlide.options || []).map((opt, idx) => {
-              const shapeObj = SHAPES[opt.color_index !== undefined ? opt.color_index : idx % 4];
-              const ShapeIcon = shapeObj.icon;
-              const isCorrect = !!opt.is_correct;
-
-              return (
-                <div
+          {/* Answer Editor: Type Answer vs Ordering vs Multi/Single Choice Cards */}
+          {currentSlide.type === 'type_answer' ? (
+            <div className="glass-panel spotlight-card" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div style={{ fontSize: '0.88rem', fontWeight: '700', color: 'var(--text-secondary)' }}>
+                Accepted Answers (case-insensitive &amp; typo-tolerant for answers 5+ chars)
+              </div>
+              {(currentSlide.options || []).slice(0, 4).map((opt, idx) => (
+                <input
                   key={idx}
-                  className={`answer-card ${shapeObj.color} ${isCorrect ? 'selected' : ''}`}
-                >
-                  <div className="answer-shape-icon">
-                    <ShapeIcon size={28} strokeWidth={2.5} />
-                  </div>
-
+                  type="text"
+                  readOnly={isReadOnly}
+                  value={opt.option_text || ''}
+                  onChange={(e) => { if (!isReadOnly) handleOptionTextChange(idx, e.target.value); }}
+                  placeholder={idx === 0 ? 'Primary accepted answer (required)' : `Alternate accepted answer ${idx} (optional)`}
+                  className="form-input"
+                  style={{ fontWeight: '700' }}
+                />
+              ))}
+            </div>
+          ) : currentSlide.type === 'ordering' ? (
+            <div className="glass-panel spotlight-card" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <div style={{ fontSize: '0.88rem', fontWeight: '700', color: 'var(--text-secondary)' }}>
+                Correct Sequence Order (items are automatically scrambled for participants!)
+              </div>
+              {(currentSlide.options || []).slice(0, 4).map((opt, idx) => (
+                <div key={idx} className="ordering-item">
+                  <span className="ordering-badge">#{idx + 1}</span>
                   <input
                     type="text"
+                    readOnly={isReadOnly}
                     value={opt.option_text || ''}
-                    onChange={(e) => handleOptionTextChange(idx, e.target.value)}
-                    placeholder={`Answer ${idx + 1}`}
-                    className="answer-input"
+                    onChange={(e) => { if (!isReadOnly) handleOptionTextChange(idx, e.target.value); }}
+                    placeholder={`Step ${idx + 1} in the exact right order`}
+                    className="form-input"
+                    style={{ fontWeight: '700' }}
                   />
-
-                  {/* Toggle Correct Answer Radio/Check */}
-                  <button
-                    type="button"
-                    onClick={() => handleToggleCorrect(idx)}
-                    style={{
-                      width: '38px',
-                      height: '38px',
-                      borderRadius: '50%',
-                      border: '2px solid #ffffff',
-                      background: isCorrect ? '#26890c' : 'rgba(0,0,0,0.3)',
-                      color: '#ffffff',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease'
-                    }}
-                    title={isCorrect ? 'Correct choice' : 'Mark as correct answer'}
-                  >
-                    {isCorrect ? <CheckCircle size={22} /> : null}
-                  </button>
                 </div>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+          ) : (
+            <>
+              {(currentSlide.type === 'quiz_4' || currentSlide.type === 'multi_select') && (
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                  {currentSlide.type === 'multi_select'
+                    ? 'Multi-Select: Check 2 or more correct answers. Players earn full or partial credit!'
+                    : 'Tip: Click the check circle on any option to mark one or multiple correct answers.'}
+                </div>
+              )}
+              {currentSlide.type === 'poll' && (
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                  Poll mode collects live audience opinions with no right or wrong answer.
+                </div>
+              )}
+
+              <div className="answers-grid">
+                {(currentSlide.options || []).map((opt, idx) => {
+                  const shapeObj = SHAPES[opt.color_index !== undefined ? opt.color_index : idx % 4];
+                  const ShapeIcon = shapeObj.icon;
+                  const isCorrect = !!opt.is_correct;
+
+                  return (
+                    <div
+                      key={idx}
+                      className={`answer-card ${shapeObj.color} ${isCorrect && currentSlide.type !== 'poll' ? 'selected' : ''}`}
+                    >
+                      <div className="answer-shape-icon">
+                        <ShapeIcon size={26} strokeWidth={2.5} />
+                      </div>
+
+                      <input
+                        type="text"
+                        readOnly={isReadOnly}
+                        value={opt.option_text || ''}
+                        onChange={(e) => { if (!isReadOnly) handleOptionTextChange(idx, e.target.value); }}
+                        placeholder={`Option ${idx + 1}`}
+                        className="answer-input"
+                      />
+
+                      {currentSlide.type !== 'poll' && (
+                        <button
+                          type="button"
+                          disabled={isReadOnly}
+                          onClick={() => { if (!isReadOnly) handleToggleCorrect(idx); }}
+                          style={{
+                            width: '36px',
+                            height: '36px',
+                            borderRadius: '50%',
+                            border: '2px solid #ffffff',
+                            background: isCorrect ? '#16a34a' : 'rgba(0,0,0,0.28)',
+                            color: '#ffffff',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: isReadOnly ? 'default' : 'pointer',
+                            flexShrink: 0
+                          }}
+                          title={isReadOnly ? (isCorrect ? 'Correct choice' : 'Incorrect choice') : (isCorrect ? 'Correct choice' : 'Mark as correct answer')}
+                        >
+                          {isCorrect ? <CheckCircle size={20} /> : null}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </main>
+
+        {/* Live Participant Phone Preview */}
+        {(() => {
+          const tp = getQuizThemeProps(quizTheme);
+          return (
+            <aside className="phone-preview-sidebar">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                <span style={{ fontSize: '0.74rem', fontWeight: '800', color: 'var(--brand-primary-text)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                  Live Preview
+                </span>
+                <button type="button" className="btn btn-secondary" style={{ padding: '0.2rem 0.5rem', fontSize: '0.7rem' }} onClick={() => setPreviewAnimKey((k) => k + 1)}>
+                  ▶ Anim
+                </button>
+              </div>
+              <div className={`phone-preview-frame ${tp.className}`} style={tp.style}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span className="pill pill-info" style={{ fontSize: '0.7rem' }}>{TYPE_LABELS[currentSlide.type] || '4 Choices'}</span>
+                  <span className="pill pill-warning tabular-nums" style={{ fontSize: '0.7rem' }}>⏱ {currentSlide.time_limit || 20}s</span>
+                </div>
+                <div key={`pq-${previewAnimKey}-${activeSlideIndex}`} className={`glass-panel ${tp.animClass}`} style={{ padding: '0.85rem', textAlign: 'center', fontSize: '0.92rem', fontWeight: '800', minHeight: '64px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {currentSlide.question_text || 'Your question appears here...'}
+                </div>
+                {currentSlide.type === 'type_answer' ? (
+                  <div style={{ padding: '0.75rem', borderRadius: tp.style['--qt-radius'], border: '1.5px solid var(--border-strong)', background: 'var(--input-bg)', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                    Type your answer...
+                  </div>
+                ) : currentSlide.type === 'ordering' ? (
+                  <div key={`po-${previewAnimKey}-${activeSlideIndex}`} style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                    {(currentSlide.options || []).slice(0, 4).map((opt, idx) => (
+                      <div key={idx} className={`ordering-item opt-stagger-${idx + 1}`} style={{ padding: '0.5rem 0.65rem', fontSize: '0.78rem' }}>
+                        <span className="ordering-badge" style={{ width: '24px', height: '24px', fontSize: '0.72rem' }}>{idx + 1}</span>
+                        <span style={{ fontWeight: '700' }}>{opt.option_text || `Step ${idx + 1}`}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div
+                    key={`pc-${previewAnimKey}-${activeSlideIndex}`}
+                    style={{
+                      display: tp.theme.layout === 'list_stack' ? 'flex' : 'grid',
+                      flexDirection: 'column',
+                      gridTemplateColumns: '1fr',
+                      gap: '0.5rem'
+                    }}
+                  >
+                    {(currentSlide.options || []).map((opt, idx) => {
+                      const s = SHAPES[opt.color_index !== undefined ? opt.color_index : idx % 4];
+                      return (
+                        <div key={idx} className={`opt-stagger-${idx + 1} ${s.color}`} style={{ borderRadius: tp.style['--qt-radius'], padding: '0.62rem 0.78rem', fontSize: '0.82rem', fontWeight: '800', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                          <span>{idx + 1}.</span>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {opt.option_text || `Option ${idx + 1}`}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </aside>
+          );
+        })()}
       </div>
 
       {/* Bulk Import Modal */}
       {showImportModal && (
         <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(8px)',
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(8px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem'
         }}>
-          <div className="glass-panel animate-pop modal-panel" style={{ maxWidth: '580px', width: '100%', background: '#1c0842', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="glass-panel animate-pop modal-panel" style={{ maxWidth: '580px', width: '100%', background: 'var(--bg-modal)', maxHeight: '90vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <Upload size={22} color="#ffda6b" />
-                <h3 style={{ fontSize: '1.35rem', fontWeight: '900' }}>Bulk Import Questions</h3>
+                <Upload size={20} style={{ color: 'var(--brand-primary)' }} />
+                <h3 style={{ fontSize: '1.3rem', fontWeight: '900' }}>Bulk Import Questions</h3>
               </div>
-              <button onClick={() => setShowImportModal(false)} style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}>
+              <button onClick={() => setShowImportModal(false)} style={{ background: 'none', border: 'none', color: 'var(--text-main)', cursor: 'pointer' }}>
                 <X size={20} />
               </button>
             </div>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', lineHeight: '1.5', marginBottom: '1rem' }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', lineHeight: '1.5', marginBottom: '1rem' }}>
               Upload a <code>.csv</code> or <code>.json</code> file, or paste CSV rows:<br />
-              <code>question_text, option_1, option_2, option_3, option_4, correct (1-4 or 1;3), time_limit, points</code>
+              <code>question_text, opt1, opt2, opt3, opt4, correct (1-4 or 1;3), time_limit, points, explanation</code>
             </p>
             {importError && (
-              <div style={{ background: 'rgba(226, 27, 60, 0.25)', border: '1px solid #e21b3c', color: '#ff99aa', padding: '0.7rem', borderRadius: '8px', marginBottom: '1rem', fontSize: '0.85rem' }}>
+              <div style={{ background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', color: 'var(--danger-text)', padding: '0.7rem', borderRadius: '8px', marginBottom: '1rem', fontSize: '0.85rem' }}>
                 {importError}
               </div>
             )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-              <input type="file" accept=".csv,.json,.txt" onChange={handleImportFile} style={{ color: '#fff', fontSize: '0.85rem' }} />
+              <input type="file" accept=".csv,.json,.txt" onChange={handleImportFile} style={{ color: 'var(--text-main)', fontSize: '0.85rem' }} />
               <textarea
                 rows={7}
                 value={importText}
                 onChange={(e) => setImportText(e.target.value)}
-                placeholder={'What is 2+2?, 3, 4, 5, 6, 2, 20, 1000\nSelect prime numbers, 2, 3, 4, 6, 1;2, 30, 1000'}
+                placeholder={'What is 2+2?, 3, 4, 5, 6, 2, 20, 1000, Two plus two equals four.'}
                 className="form-input"
-                style={{ fontFamily: 'monospace', fontSize: '0.85rem', resize: 'vertical' }}
+                style={{ fontFamily: 'monospace', fontSize: '0.84rem', resize: 'vertical' }}
               />
-              <button onClick={handleBulkImport} className="btn btn-accent">
-                <Upload size={16} /> Import Questions into Quiz
+              <button onClick={handleBulkImport} className="btn btn-primary">
+                <Upload size={16} /> Import Questions
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Gemini AI Generator Modal */}
+      {/* Per-Quiz Custom UI Theme Builder Modal */}
+      {showThemeModal && (
+        <QuizThemeModal
+          theme={quizTheme}
+          onChange={setQuizTheme}
+          onClose={() => setShowThemeModal(false)}
+        />
+      )}
+
+      {/* Enhanced 2-Stage AI Question Studio Modal */}
       {showAiModal && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(8px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem'
-        }}>
-          <div className="glass-panel animate-pop modal-panel" style={{ maxWidth: '520px', width: '100%', background: '#1c0842', maxHeight: '90vh', overflowY: 'auto' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <Sparkles size={22} color="#ffda6b" />
-                <h3 style={{ fontSize: '1.4rem', fontWeight: '900' }}>AI Question Generator</h3>
-              </div>
-              <button
-                onClick={() => setShowAiModal(false)}
-                style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '1.5rem', lineHeight: '1.4' }}>
-              Powered by <strong>Google Gemini</strong>. Enter a subject, paste syllabus notes, or give any topic to automatically generate interactive quiz slides!
-            </p>
-
-            {aiError && (
-              <div style={{ background: 'rgba(226, 27, 60, 0.25)', border: '1px solid #e21b3c', color: '#ff99aa', padding: '0.75rem', borderRadius: '8px', marginBottom: '1rem', fontSize: '0.85rem' }}>
-                {aiError}
-              </div>
-            )}
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', marginBottom: '0.4rem', color: 'var(--text-muted)' }}>
-                  Topic or Source Text
-                </label>
-                <textarea
-                  rows={3}
-                  value={aiTopic}
-                  onChange={(e) => setAiTopic(e.target.value)}
-                  placeholder="e.g. World War II key events, Solar system facts, JavaScript asynchronous programming..."
-                  className="form-input"
-                  style={{ resize: 'vertical' }}
-                  autoFocus
-                />
-              </div>
-
-              <div className="responsive-grid-2">
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', marginBottom: '0.4rem', color: 'var(--text-muted)' }}>
-                    Number of Slides
-                  </label>
-                  <select
-                    value={aiCount}
-                    onChange={(e) => setAiCount(parseInt(e.target.value, 10))}
-                    className="form-input"
-                  >
-                    <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={3}>3 Questions</option>
-                    <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={5}>5 Questions</option>
-                    <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={10}>10 Questions</option>
-                    <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={15}>15 Questions</option>
-                    <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={20}>20 Questions</option>
-                    <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={25}>25 Questions</option>
-                    <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={30}>30 Questions</option>
-                    <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={35}>35 Questions</option>
-                    <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={40}>40 Questions</option>
-                    <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={45}>45 Questions</option>
-                    <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value={50}>50 Questions</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '700', marginBottom: '0.4rem', color: 'var(--text-muted)' }}>
-                    Question Type
-                  </label>
-                  <select
-                    value={aiType}
-                    onChange={(e) => setAiType(e.target.value)}
-                    className="form-input"
-                  >
-                    <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value="quiz_4">4-Choice Multiple Choice</option>
-                    <option style={{ color: '#111827', backgroundColor: '#ffffff', fontWeight: 600 }} value="quiz_2">2-Choice True / False</option>
-                  </select>
-                </div>
-              </div>
-
-              <button
-                onClick={handleGenerateAi}
-                disabled={aiLoading}
-                className="btn btn-primary"
-                style={{
-                  marginTop: '0.5rem',
-                  height: '50px',
-                  background: 'linear-gradient(135deg, #ff0077, #7928ca)',
-                  color: '#fff',
-                  border: 'none'
-                }}
-              >
-                {aiLoading ? (
-                  <>
-                    <Loader2 size={18} className="spin" /> Generating Slides with Gemini...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles size={18} /> Generate {aiCount} Slides
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
+        <AiGeneratorModal
+          existingQuestions={slides}
+          onClose={() => setShowAiModal(false)}
+          onApply={handleApplyAiQuestions}
+        />
       )}
     </div>
   );

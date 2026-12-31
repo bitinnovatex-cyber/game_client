@@ -5,6 +5,9 @@ import AdminSignup from './pages/AdminSignup';
 import AdminDashboard from './pages/AdminDashboard';
 import SlideStudio from './pages/SlideStudio';
 import AdminHostLive from './pages/AdminHostLive';
+import PlaygroundHub from './pages/PlaygroundHub';
+import PlaygroundHost from './pages/PlaygroundHost';
+import PlaygroundPlayer from './pages/PlaygroundPlayer';
 import { getToken } from './api';
 
 class ErrorBoundary extends React.Component {
@@ -23,7 +26,7 @@ class ErrorBoundary extends React.Component {
       return (
         <div className="app-container" style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '2rem' }}>
           <div className="glass-panel animate-pop" style={{ maxWidth: '480px', width: '100%', padding: '2.5rem 2rem' }}>
-            <h2 style={{ fontSize: '1.6rem', fontWeight: '900', color: '#ff6677', marginBottom: '0.75rem' }}>
+            <h2 style={{ fontSize: '1.6rem', fontWeight: '900', color: 'var(--danger-text)', marginBottom: '0.75rem' }}>
               Something went wrong
             </h2>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '1.5rem', wordBreak: 'break-word' }}>
@@ -68,6 +71,17 @@ export default function App() {
       const quizId = path.replace('/admin/edit/', '').split('/')[0];
       return { page: 'studio', quizId };
     }
+    if (path.startsWith('/admin/playground/host/')) {
+      const sessionId = path.replace('/admin/playground/host/', '').split('/')[0];
+      return { page: 'playground_host', sessionId };
+    }
+    if (path.startsWith('/admin/playground')) {
+      return { page: 'playground_hub' };
+    }
+    if (path.startsWith('/playground/')) {
+      const pin = path.replace('/playground/', '').split('/')[0].split('?')[0];
+      return { page: 'playground_player', pin };
+    }
     if (path.startsWith('/admin/host/')) {
       const sessionId = path.replace('/admin/host/', '').split('/')[0];
       return { page: 'host', sessionId };
@@ -107,7 +121,7 @@ export default function App() {
   const renderPage = () => {
     // Protected route check for admin pages
     const token = getToken();
-    if (['admin', 'studio', 'host'].includes(currentRoute.page) && !token) {
+    if (['admin', 'studio', 'host', 'playground_hub', 'playground_host'].includes(currentRoute.page) && !token) {
       return <AdminLogin />;
     }
 
@@ -122,6 +136,12 @@ export default function App() {
         return <SlideStudio quizId={currentRoute.quizId} />;
       case 'host':
         return <AdminHostLive sessionId={currentRoute.sessionId} />;
+      case 'playground_hub':
+        return <PlaygroundHub />;
+      case 'playground_host':
+        return <PlaygroundHost sessionId={currentRoute.sessionId} />;
+      case 'playground_player':
+        return <PlaygroundPlayer pin={currentRoute.pin} />;
       case 'quiz':
       default:
         return <ParticipantQuiz initialPin={currentRoute.pin} />;
@@ -130,7 +150,9 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      {renderPage()}
+      <div className="app-content-layer">
+        {renderPage()}
+      </div>
     </ErrorBoundary>
   );
 }
