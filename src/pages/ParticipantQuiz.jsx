@@ -293,7 +293,9 @@ export default function ParticipantQuiz({ initialPin = '' }) {
     setLoading(true);
     setError('');
     if (socketRef.current) {
-      socketRef.current.disconnect();
+      socketRef.current.emit('leave-session');
+      ['connect', 'connect_error', 'lobby-update', 'live-reaction', 'question-intro', 'intro-tick', 'question-start', 'timer-tick', 'player-question-result', 'question-result', 'show-leaderboard', 'game-paused', 'game-podium', 'player-kicked', 'game-ended']
+        .forEach((ev) => socketRef.current.off(ev));
       socketRef.current = null;
     }
 
@@ -389,6 +391,11 @@ export default function ParticipantQuiz({ initialPin = '' }) {
     };
 
     socket.on('connect', emitJoin);
+    if (socket.connected) {
+      emitJoin();
+    } else {
+      socket.connect();
+    }
     socket.on('connect_error', () => {
       setLoading(false);
       setError('Connection error. Retrying...');
@@ -491,7 +498,7 @@ export default function ParticipantQuiz({ initialPin = '' }) {
     socket.on('player-kicked', () => {
       clearPlayerSession();
       setPhase('kicked');
-      socket.disconnect();
+      socket.emit('leave-session');
     });
     socket.on('game-ended', () => {
       if (phaseRef.current !== 'podium') setPhase('ended');
@@ -847,7 +854,9 @@ export default function ParticipantQuiz({ initialPin = '' }) {
   const handleLeave = () => {
     clearPlayerSession();
     if (socketRef.current) {
-      socketRef.current.disconnect();
+      socketRef.current.emit('leave-session');
+      ['connect', 'connect_error', 'lobby-update', 'live-reaction', 'question-intro', 'intro-tick', 'question-start', 'timer-tick', 'player-question-result', 'question-result', 'show-leaderboard', 'game-paused', 'game-podium', 'player-kicked', 'game-ended']
+        .forEach((ev) => socketRef.current.off(ev));
       socketRef.current = null;
     }
     setPlayer(null);

@@ -97,6 +97,11 @@ export default function AdminHostLive({ sessionId }) {
   const [copiedLink, setCopiedLink] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
 
+  // Connection diagnostics state
+  const [connectError, setConnectError] = useState('');
+  const [slowConnect, setSlowConnect] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
+
   // Players Management Modal state
   const [showPlayerModal, setShowPlayerModal] = useState(false);
   const [playerSearch, setPlayerSearch] = useState('');
@@ -236,8 +241,16 @@ export default function AdminHostLive({ sessionId }) {
     setIsLocked(false);
 
     sound.init();
+    setConnectError('');
+    setSlowConnect(false);
+    const slowTimer = setTimeout(() => setSlowConnect(true), 4000);
     const socket = getSocket();
     socketRef.current = socket;
+
+    const onConnectError = (err) => {
+      if (cancelled) return;
+      setConnectError(err?.message || 'Unable to reach live server. Retrying...');
+    };
 
     const isForThisSession = (data) => !data?.sessionId || data.sessionId === sessionId;
 
@@ -407,7 +420,12 @@ export default function AdminHostLive({ sessionId }) {
     };
 
     socket.on('connect', handleConnect);
-    if (socket.connected) handleConnect();
+    socket.on('connect_error', onConnectError);
+    if (socket.connected) {
+      handleConnect();
+    } else {
+      socket.connect();
+    }
 
     socket.on('lobby-update', onLobbyUpdate);
     socket.on('question-intro', onQuestionIntro);
@@ -426,9 +444,11 @@ export default function AdminHostLive({ sessionId }) {
 
     return () => {
       cancelled = true;
+      clearTimeout(slowTimer);
       clearLocalTimer();
       socket.emit('leave-session');
       socket.off('connect', handleConnect);
+      socket.off('connect_error', onConnectError);
       socket.off('lobby-update', onLobbyUpdate);
       socket.off('question-intro', onQuestionIntro);
       socket.off('intro-tick', onIntroTick);
@@ -444,7 +464,7 @@ export default function AdminHostLive({ sessionId }) {
       socket.off('powerup-used', onPowerUpUsed);
       socket.off('game-ended', onGameEnded);
     };
-  }, [sessionId]);
+  }, [sessionId, retryTick]);
 
   const handleStartQuiz = () => {
     if (!socketRef.current) return;
@@ -638,8 +658,26 @@ export default function AdminHostLive({ sessionId }) {
 
   if (!session) {
     return (
-      <div className="app-container" style={{ alignItems: 'center', justifyContent: 'center' }}>
-        <p style={{ color: 'var(--text-muted)', fontSize: '1.15rem' }}>Connecting to session...</p>
+      <div className="app-container" style={{ alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
+        <div className="glass-panel modal-panel" style={{ maxWidth: '460px', width: '100%', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
+          <RefreshCw size={36} className="spin" style={{ color: 'var(--brand-primary)' }} />
+          <h2 style={{ fontSize: '1.35rem', fontWeight: 900 }}>Connecting to session...</h2>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', lineHeight: 1.5 }}>
+            {connectError
+              ? `Connection issue: ${connectError}`
+              : slowConnect
+                ? 'Still connecting to the live server. Free-tier servers can take a few seconds to respond, or click Retry below.'
+                : 'Establishing real-time connection to your quiz arena...'}
+          </p>
+          <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <button type="button" className="btn btn-primary" onClick={() => setRetryTick((t) => t + 1)}>
+              <RefreshCw size={15} /> Retry Connection
+            </button>
+            <a href="#/admin" className="btn btn-secondary">
+              Back to Dashboard
+            </a>
+          </div>
+        </div>
       </div>
     );
   }

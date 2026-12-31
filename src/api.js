@@ -133,13 +133,15 @@ let socketInstance = null;
 export function getSocket() {
   if (!socketInstance) {
     socketInstance = io(WS_BASE, {
-      transports: ['websocket', 'polling'],
+      transports: ['polling', 'websocket'],
       reconnection: true,
       reconnectionAttempts: 25,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,
-      timeout: 20000
+      timeout: 15000
     });
+  } else if (!socketInstance.connected) {
+    socketInstance.connect();
   }
   return socketInstance;
 }

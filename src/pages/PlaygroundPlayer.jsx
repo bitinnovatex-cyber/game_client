@@ -57,7 +57,10 @@ export default function PlaygroundPlayer({ pin = '' }) {
   const connectAndJoin = (nick, av, existingId = null, existingToken = null) => {
     setLoading(true);
     setError('');
-    if (socketRef.current) socketRef.current.disconnect();
+    if (socketRef.current) {
+      socketRef.current.emit('leave-session');
+      ['connect', 'pg-state', 'pg-reaction', 'pg-kicked'].forEach((ev) => socketRef.current.off(ev));
+    }
     const socket = getSocket();
     socketRef.current = socket;
 
@@ -94,6 +97,8 @@ export default function PlaygroundPlayer({ pin = '' }) {
     };
 
     socket.on('connect', doJoin);
+    if (socket.connected) doJoin();
+    else socket.connect();
     socket.on('pg-state', (nextSnap) => {
       setSnap(nextSnap);
       if (player) {
@@ -110,7 +115,7 @@ export default function PlaygroundPlayer({ pin = '' }) {
     socket.on('pg-kicked', () => {
       try { sessionStorage.removeItem(PG_STORAGE_KEY); } catch {}
       setPhase('kicked');
-      socket.disconnect();
+      socket.emit('leave-session');
     });
   };
 
@@ -127,7 +132,10 @@ export default function PlaygroundPlayer({ pin = '' }) {
       }
     } catch {}
     return () => {
-      if (socketRef.current) socketRef.current.disconnect();
+      if (socketRef.current) {
+        socketRef.current.emit('leave-session');
+        ['connect', 'pg-state', 'pg-reaction', 'pg-kicked'].forEach((ev) => socketRef.current.off(ev));
+      }
     };
   }, [pin]);
 

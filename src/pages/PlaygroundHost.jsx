@@ -71,14 +71,15 @@ export default function PlaygroundHost({ sessionId }) {
 
     socket.on('connect', joinAsHost);
     if (socket.connected) joinAsHost();
+    else socket.connect();
     socket.on('pg-state', onState);
     socket.on('pg-reaction', onReaction);
 
     return () => {
+      socket.emit('leave-session');
       socket.off('connect', joinAsHost);
       socket.off('pg-state', onState);
       socket.off('pg-reaction', onReaction);
-      socket.disconnect();
     };
   }, [sessionId]);
 

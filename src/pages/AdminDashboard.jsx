@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { apiFetch, clearToken, getUserFromToken } from '../api';
+import { apiFetch, clearToken, setToken, getUserFromToken } from '../api';
 import ThemeToggle from '../components/ThemeToggle';
 import {
   Plus,
@@ -247,6 +247,9 @@ export default function AdminDashboard() {
         method: 'PUT',
         body: JSON.stringify({ currentPassword, newPassword: newSelfPassword })
       });
+      if (res.token) {
+        setToken(res.token);
+      }
       setChangePwdMsg(res.message || 'Password updated!');
       setCurrentPassword('');
       setNewSelfPassword('');
@@ -330,7 +333,11 @@ export default function AdminDashboard() {
 
   const handleDownloadCsv = () => {
     if (!selectedReport) return;
-    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const esc = (v) => {
+      const s = String(v ?? '');
+      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
     const lines = [];
     lines.push(['Session', selectedReport.session.quiz_title, 'PIN', selectedReport.session.pin, 'Mode', selectedReport.session.mode || 'live'].map(esc).join(','));
     lines.push('');
